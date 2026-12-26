@@ -29,6 +29,11 @@ class Sound:
         self.request('initialize',dict(clientInfo=dict(name='phonk_studio',title='Phonk Studio',version='1.0.0'),capabilities=dict(experimentalApi=True)))
         self.send(dict(method='initialized'))
         self.tid=self.request('thread/start',dict(ephemeral=True,cwd=str(self.folder),sandbox='read-only'))['thread']['id']
+        # Wait for the thread's connector inventory before submitting a clip.
+        inventory=self.request('mcpServerStatus/list',dict(threadId=self.tid,serverName='codex_apps',
+                               connectorId='connector_openai_audiogen',detail='toolsAndAuthOnly'))
+        if not any('sound.generate_audio' in server['tools'] for server in inventory['data']):
+            raise ValueError('Плагин Sound недоступен. Запрос не отправлен.')
 
     def call(self,tool,**arguments):
         return self.request('mcpServer/tool/call',dict(threadId=self.tid,server='codex_apps',tool='sound.'+tool,arguments=arguments))
@@ -41,7 +46,12 @@ class Sound:
         self.proc.stdout.close()
 
 def reason(text):
-    for code,message in [('resource_exhausted','Sound занят или достигнут лимит'),
+    for code,message in [('timed out','Тайм-аут подключения Sound'),
+                         ('timeout','Тайм-аут подключения Sound'),
+                         ('connection closed','Соединение с Sound закрыто'),
+                         ('transport','Ошибка транспорта Sound'),
+                         ('failed to send','Ошибка передачи запроса Sound'),
+                         ('resource_exhausted','Sound занят или достигнут лимит'),
                          ('rate_limit','Достигнут лимит запросов'),
                          ('unauthorized','Ошибка авторизации'),
                          ('authentication','Проверьте вход в Codex'),
@@ -52,7 +62,7 @@ def reason(text):
                          ('not found','Проверьте установку плагина AudioGen'),
                          ('upload','Не удалось передать файл продолжения')]:
         if code in text.lower():return message
-    return 'Ошибка Sound'
+    return 'Внутренняя ошибка вызова Sound. Результат не подтверждён'
 
 def receive(client,tool,args,folder,progress):
     """Submit once. Only a documented unconfirmed receipt allows resuming the same request."""

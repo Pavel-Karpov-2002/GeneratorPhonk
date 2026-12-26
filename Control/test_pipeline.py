@@ -71,6 +71,25 @@ def pipeline(root):
     assert [v['order'] for v in j['videos']]==[0,1,2]
     print('Parallel renderers / uploaders',peak)
 
+def partial(root):
+    j=dict(id='partial',settings=p.validate(config(count=4)),music=[],videos=[])
+    attempted=[]
+    def music(d,progress,planned):
+        attempted.append(d['seed'])
+        if d['seed']==511:raise ValueError('код -32603')
+        return dict(folder=str(d['seed']))
+    def render(cmd,log,progress):
+        Path(cmd[cmd.index('--output')+1]).write_bytes(b'clip')
+    with patch.object(p,'capacity',return_value=False),patch.object(p,'auth',return_value=(None,'test','Test')),patch.object(p.music,'render',side_effect=music),patch.object(p,'render_clip',side_effect=render),patch.object(p.production,'cover',return_value='mock'),patch.object(p.production,'thumbnail'),patch.object(p,'upload',return_value='mock') as upload:
+        p.run(j)
+    assert attempted==[510,511,512,513] and upload.call_count==3
+    assert j['musicIndices']==[0,2,3] and j['skipped'][0]['index']==1
+    assert [v['order'] for v in j['videos']]==[0,2,3]
+    assert j['status'].startswith('Готово частично') and j['progress']['overall']==100
+    try:p.resume_tail(j)
+    except ValueError:pass
+    else:raise AssertionError('Refused to reuse a completed partial batch')
+
 def stop(root):
     job=dict(id='cancel-test',settings=p.validate(config(publish=False)),music=[],videos=[],status='В очереди')
     gate=p.controls[job['id']]=p.Gate(job)
@@ -95,4 +114,5 @@ with tempfile.TemporaryDirectory() as td,patch.object(p,'Q',Path(td)),patch.obje
     plan(Path(td))
     pipeline(Path(td))
     stop(Path(td))
+    partial(Path(td))
     print('Scheduler, preferences, pause, resume, cancellation OK')

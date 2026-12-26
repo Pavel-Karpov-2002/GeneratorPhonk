@@ -67,7 +67,8 @@ function tabs(row,j){
   const label=(title.split(' | ')[0])+' · '+(v.aspect|| (v.file.includes('9x16')?'9:16':'16:9'))
   entries.push({key:v.file,label,title,v,track,idx})
  }
- for(const [idx,folder] of j.music.entries()){
+ for(const [position,folder] of j.music.entries()){
+  const idx=j.musicIndices?.[position]??position
   if(entries.some(e=>e.idx===idx)&&!j.settings.combine)continue
   const track=j.tracks?.[idx]
   const title=track?.title||folder.split('-Original')[0]
@@ -85,8 +86,9 @@ function tabs(row,j){
   add(body,'strong',title)
   add(body,'small',[j.settings.style,j.settings.bpm+' BPM',v?.aspect||'',v&&j.settings.combine?'Сборник':j.durations?.[idx]?j.durations[idx]+' с':'',j.settings.subMode==='constant'?'Постоянный саб-бас':''].filter(Boolean).join(' · '))
   if(v)clip(body,'Exports/'+v.file)
-  if(j.music[idx]&&(!v||!j.settings.combine)){
-   const url='/Exports/'+encodeURIComponent(j.music[idx])+'/Master.'
+  const folder=j.music[j.musicIndices?j.musicIndices.indexOf(idx):idx]
+  if(folder&&(!v||!j.settings.combine)){
+   const url='/Exports/'+encodeURIComponent(folder)+'/Master.'
    for(const ext of ['mp3','wav'])add(body,'a',ext.toUpperCase()).href=url+ext
   }
   if(v?.youtube)add(body,'a','YouTube · '+new Date(v.publishAt).toLocaleString()).href='https://youtu.be/'+encodeURIComponent(v.youtube)
@@ -101,10 +103,11 @@ function tabs(row,j){
  }
  pick(entries.find(e=>e.key===selected.get(j.id))||entries[0])
 }
-async function controlJob(id,action){
+async function controlJob(job,action){
+ const id=job.id
  if(action==='cancel'&&!confirm('Отменить оставшиеся этапы серии? Готовые файлы сохранятся. Уже начатая отправка может завершиться.'))return
  try{
-  const r=await fetch('/job-control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})})
+  const r=await fetch(job.tailWorker?'http://127.0.0.1:51877/job-control':'/job-control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})})
   if(!r.ok)throw Error((await r.json()).error)
   await state()
  }catch(err){$('msg').textContent=err.message}
@@ -114,10 +117,11 @@ function jobRow(j){
  row.dataset.job=j.id
  const paused=j.control==='pause',cancel=j.control==='cancel'
  const stopped=/^(Ошибка|Прервано|Отменено)/.test(j.status)
- const complete=j.status==='Готово',running=!stopped&&!complete
+ const complete=j.status.startsWith('Готово'),running=!stopped&&!complete
  add(row,'strong',j.settings.title+' • '+(running&&paused?'Пауза':running&&cancel?'Отмена…':j.status))
  if(j.scheduledFor)add(row,'small','Автогенерация · '+new Date(j.scheduledFor).toLocaleString())
  if(j.warning)add(row,'small',j.warning)
+ for(const skip of j.skipped||[])add(row,'small','Пропущен №'+(skip.index+1)+' · '+skip.title+' · '+skip.error)
  if(j.publication){
   const u=j.publication
   add(row,'small',u.status+' · принято '+u.count+' из '+u.total+(u.label?' · '+u.label:''))
@@ -137,8 +141,8 @@ function jobRow(j){
    if(lane.percent!=null)meter.value=lane.percent
   }
   if(!cancel){
-   add(row,'button',paused?'Продолжить':'Пауза').onclick=()=>controlJob(j.id,paused?'resume':'pause')
-   const stop=add(row,'button','Отменить серию');stop.className='stop';stop.onclick=()=>controlJob(j.id,'cancel')
+   add(row,'button',paused?'Продолжить':'Пауза').onclick=()=>controlJob(j,paused?'resume':'pause')
+   const stop=add(row,'button','Отменить серию');stop.className='stop';stop.onclick=()=>controlJob(j,'cancel')
   }
   if(paused)add(row,'small','Активные запросы и загрузки могут завершиться. Новые этапы ждут продолжения.')
  }

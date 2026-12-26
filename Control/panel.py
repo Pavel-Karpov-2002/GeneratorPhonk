@@ -200,7 +200,24 @@ class Gate:
         self.ready.wait()
         if self.cancelled:raise Cancelled()
 
-def run(j):
+def resume_tail(j):
+    # Only for a known failed audio slot with a fully published prefix.
+    d=j['settings']
+    n=len(j['music'])
+    if not (j['status'].startswith('Ошибка • AudioGen') and 'код -32603' in j['status']
+            and d.get('publish') and not d.get('combine') and d['aspect'] in ('16:9','9:16')
+            and not d.get('limit') and len(j['tracks'])==len(j['durations'])==d['count']
+            and n+1<d['count'] and len(j['videos'])==n and not j.get('skipped')
+            and all(v.get('youtube') and v.get('publishAt') and v['order']==i for i,v in enumerate(j['videos']))):
+        raise ValueError('Нельзя автоматически продолжить серию')
+    j['skipped']=[dict(index=n,title=j['tracks'][n]['title'],error=j['status'])]
+    j['workerPid']=os.getpid()
+    j['musicIndices']=list(range(n))
+    j['status']='В очереди'
+    checkpoint(j)
+    threading.Thread(target=run,args=(j,n+1),daemon=True).start()
+
+def run(j,first=0):
     from concurrent.futures import wait,FIRST_COMPLETED
     d=j['settings']
     aspects=['16:9','9:16'] if d['aspect']=='both' else [] if d['aspect']=='off' else [d['aspect']]
@@ -209,9 +226,10 @@ def run(j):
     outputs=len(aspects) if combined else videos
     total=(d['count'] if d['mode']=='control' else 0)+videos+outputs*(2 if combined else 1)+(2*outputs+1 if d.get('publish') else 0)
     parts={aspect:{} for aspect in aspects}
-    j.update(tracks=[],lanes={})
+    if not first:j.update(tracks=[],musicIndices=[])
+    j['lanes']={}
     used={d['title']}
-    done=0
+    done=first*5  # resumed prefix: audio, render, cover, upload, thumbnail
     gate=controls.setdefault(j["id"],Gate(j))
     lock=gate.lock
     in_flight=set()
@@ -338,14 +356,14 @@ def run(j):
                 session,cid,name=auth(d.get('profile','local'))
                 if cid!=d['channel']:raise ValueError('Канал не совпадает. Авторизован '+name+' '+cid)
                 report('auth','YouTube','Канал проверен',100,True)
-                if j.get('scheduledFor'):
+                if j.get('scheduledFor') or first:
                     for previous in jobs():
                         if previous['settings'].get('channel')!=d['channel']:continue
                         for clip in previous['videos']:
                             if clip.get('youtube') and clip.get('publishAt'):
                                 limit=instant(clip['publishAt'])+dt.timedelta(minutes=d['interval'])
                                 next_release=max(next_release or limit,limit)
-            for i in range(d['count']):
+            for i in range(len(j['tracks']),d['count']):
                 num=str(i+1).zfill(2)
                 title=d['title']
                 if d['count']>1 and d['mode']=='control':
@@ -355,7 +373,7 @@ def run(j):
                 if not combined and d['mode']=='control' and d['count']>1 and d.get('manualTitle'):
                     title=(d['title'][:24]+' '+num+' • '+title)[:55]
                 j['tracks'].append(dict(title=title,description=release.describe(title,d)))
-            for i,track in enumerate(j['tracks']):
+            for i,track in enumerate(j['tracks'][first:],first):
                 gate.check()
                 for task in tuple(in_flight):
                     if task.done():task.result()
@@ -371,10 +389,21 @@ def run(j):
                     settings['808']=d.get('bass',100)
                     if d['style']=='Brazilian Funk':settings['rhythm']=d.get('rhythm','auto')
                     progress.check=gate.check
-                    item=music.render(settings,progress,planned=j['durations'][i])
+                    try:
+                        item=music.render(settings,progress,planned=j['durations'][i])
+                    except ValueError as exc:
+                        # Independent tracks may proceed. Never resubmit the uncertain clip.
+                        if combined or 'код -32603' not in str(exc) or d['count']==1:raise
+                        with lock:
+                            j.setdefault('skipped',[]).append(dict(index=i,title=track['title'],error=str(exc)))
+                            missing=max(0,min(len(aspects),videos-i*len(aspects)))
+                            done+=missing*(4 if d.get('publish') else 2)
+                            report('music',name,'Ошибка Sound · трек пропущен',100,True)
+                        continue
                     src=music.OUT/item['folder']/'Master.wav'
                     with lock:
                         j['music'].append(item['folder'])
+                        j['musicIndices'].append(i)
                         report('music',name,'Трек готов',100,True)
                 else:src=inputs()[d['input']]
                 if src.suffix.lower()!='.wav':
@@ -392,7 +421,7 @@ def run(j):
             for task in uploads:task.result()
         gate.check()
         j['progress']=dict(label='Готово',percent=100,step=total,total=total,overall=100)
-        j['status']='Готово'
+        j['status']='Готово' if not j.get('skipped') else 'Готово частично · пропущено '+str(len(j['skipped']))
         checkpoint(j)
     except Exception as e:
         j['lanes']={}
@@ -502,6 +531,10 @@ if __name__=='__main__':
             if active(j):
                 j['status']='Прервано • проверьте результаты перед повтором'
                 save(Q/(j['id']+'.json'),j)
+        tail=os.getenv('PHONK_CONTINUE_TAIL')
+        if tail:
+            source=next(t for t in jobs() if t['id']==tail)
+            resume_tail(source)
         threading.Thread(target=planner.loop,daemon=True,name='clip-scheduler').start()
         print(page,flush=True)
         if not os.getenv('STUDIO_TEST'): webbrowser.open(page)
