@@ -19,6 +19,7 @@ def duel(a,work,count,fps,scene,material,obj,mesh,box,line):
     crimson=material('ff1540',5)
     blue=material('33dcff',5)
     floor=material('16132a',1,.29)
+    floor['kind']=1
     def disk(mat,x,y,z,rx,rz,parent=None):
         pts=[(x+rx*cos(i*tau/56),y,z+rz*sin(i*tau/56)) for i in range(56)]
         return mesh(mat,pts,[tuple(range(56))],parent)
@@ -138,6 +139,7 @@ def duel(a,work,count,fps,scene,material,obj,mesh,box,line):
         box(gold,0,0,.08,.19,.1,.024,katana)
         line(trim,[(0,0,.1),(0,0,.69),(.025,0,1.04),(.055,0,1.22)],.027,katana)
         line(white,[(0,-.024,.1),(0,-.024,.69),(.025,-.024,1.04),(.055,-.024,1.22)],.011,katana)
+        scarf['flutter']=True
         fighters.append((s,root,scarf,limbs,katana))
     sparks=[(beam(gold if i%2 else white,.012),Vec((rng.uniform(-1,1),rng.uniform(-.45,.45),rng.uniform(-1,1))).normalized(),rng.uniform(1,4)) for i in range(25)]
     petals=[box(crimson if i%3 else moon,0,0,0,.042,.016,.009) for i in range(65)]
@@ -248,6 +250,10 @@ def duel(a,work,count,fps,scene,material,obj,mesh,box,line):
         cam.data.lens=46 if a.aspect=='9:16' else 45
         cam.location=(distance*sin(az),-distance*cos(az),cam_z+.048*energy*hit)
         cam.rotation_euler=(Vec((lateral*.5,0,look_z))-cam.location).to_track_quat('-Z','Y').to_euler()
+        if a.quality=='fast':
+            from fast_export import export_frame
+            export_frame(scene,work,i,count)
+            continue
         scene.render.filepath=str(Path(work)/f'{i:04d}.png')
         bpy.ops.render.render(write_still=True)
         print(f'PHONK frames {i+1} {count}',flush=True)

@@ -3,3 +3,4 @@ scipy
 Pillow
 google-auth-oauthlib
 requests
+moderngl>=5.10

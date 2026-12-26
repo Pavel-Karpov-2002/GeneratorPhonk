@@ -24,3 +24,5 @@ Music/AudioGen/
 Control/*.png
 Control/*.jpg
 Music/Studio.png
+Video/.frames-*/
+Video/.encode-*/

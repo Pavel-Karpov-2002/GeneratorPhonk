@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-PRESETS={'preview':(15,60,3),'full':(30,100,8)}
+PRESETS={'fast':(30,100,1),'preview':(15,60,3),'full':(30,100,8)}
 DEFAULT=(ROOT/'quality.txt').read_text(encoding='utf-8-sig').strip() if (ROOT/'quality.txt').exists() else 'preview'
 FPS = 15
 PALETTES = {
@@ -77,6 +77,10 @@ def launch(a):
         subprocess.run([blender, "-b", "--factory-startup", "--python-exit-code", "1",
                         "-P", Path(__file__).resolve(), "--", work, str(count),
                         *sys.argv[1:]], check=True, env=env, cwd=work)
+        if a.quality=='fast':
+            from fast_gpu import encode_gpu
+            encode_gpu(a,Path(work),count,duration,PALETTES[a.style])
+            return
         pattern = str(Path(work) / "%04d.png")
         rate = str(FPS)
         ff = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1"]
@@ -108,6 +112,7 @@ def launch(a):
 
 def render(a, work, count):
     import bpy
+    sys.path.insert(0,str(ROOT))
     from mathutils import Vector
     from math import sin, cos, pi, tau
     rng = random.Random(712)
@@ -127,16 +132,17 @@ def render(a, work, count):
     scene.cycles.max_bounces = 2
     scene.cycles.diffuse_bounces = 0
     scene.cycles.use_adaptive_sampling = False
-    prefs = bpy.context.preferences.addons["cycles"].preferences
-    try:
-        prefs.compute_device_type = "CUDA"
-        prefs.refresh_devices()
-        for d in prefs.devices:
-            d.use = d.type == "CUDA"
-        if any(d.use for d in prefs.devices):
-            scene.cycles.device = "GPU"
-    except (TypeError, RuntimeError):
-        pass
+    if a.quality!="fast":
+        try:
+            prefs = bpy.context.preferences.addons["cycles"].preferences
+            prefs.compute_device_type = "CUDA"
+            prefs.refresh_devices()
+            for d in prefs.devices:
+                d.use = d.type == "CUDA"
+            if any(d.use for d in prefs.devices):
+                scene.cycles.device = "GPU"
+        except (TypeError, RuntimeError):
+            pass
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "AgX - Medium High Contrast"
     scene.world = bpy.data.worlds.new("Night")
@@ -288,6 +294,7 @@ def render(a, work, count):
     plate.location = (0,-.09,.49)
 
     road = material("100f20",1,.22)
+    road['kind']=1
     tree = road.node_tree
     noise = tree.nodes.new("ShaderNodeTexNoise")
     noise.inputs["Scale"].default_value = 22
@@ -301,6 +308,7 @@ def render(a, work, count):
     box(road,0,45,-.055,26,120,.1)
     # Enclose every camera, including rear-facing shots and glossy reflections.
     sky = material(night)
+    sky['kind']=2
     tree = sky.node_tree
     link = tree.links.new
     coords = tree.nodes.new("ShaderNodeTexCoord").outputs["Generated"]
@@ -461,6 +469,7 @@ def render(a, work, count):
             zone=index%4
             for group,visible in [(arches,zone==0),(under,zone==1),(bridge,zone==2),(towers,zone in (0,3))]:
                 for item in group:item.hide_render=not visible
+            for item in rival.children:item.hide_render=zone in (1,2)
             prev=index
         phase=seconds*1.65
         beat=beats%1
@@ -470,7 +479,7 @@ def render(a, work, count):
         car.rotation_euler.z=.066*sin(phase+.5)
         car.location.z=-.009*kick
         rival.location=(-2.7 if shot in (3,5) else 2.7,10+14*cos(phase*.35),0)
-        for item in rival.children:item.hide_render=zone in (1,2)
+
         x,y,z,lens=[
             (.8-1.6*u,-7+2*u,1.8-.8*u,44),
             (-3.3,-2+3.1*u,.64+.35*u,27),
@@ -489,6 +498,10 @@ def render(a, work, count):
         rot.rotate_axis("Z",.018*sin(phase)+.012*kick*sin(tau*beat*2))
         camera.rotation_euler = rot
         cyan.node_tree.nodes.get("Emission").inputs[1].default_value = 4+5*kick
+        if a.quality=='fast':
+            from fast_export import export_frame
+            export_frame(scene,work,i,count)
+            continue
         r.filepath = str(Path(work)/f"{i:04d}.png")
         bpy.ops.render.render(write_still=True)
         print(f"PHONK frames {i+1} {count}", flush=True)

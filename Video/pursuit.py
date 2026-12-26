@@ -82,6 +82,10 @@ def chase(a,work,count,fps,scene,camera,car,rival,track,groups,material,paint,cy
         rot.rotate_axis('Z',.032*sin(3*t)+.012*pulse)
         camera.rotation_euler=rot
         for mat in [cyan,amber]: mat.node_tree.nodes.get('Emission').inputs[1].default_value=4+3*pulse
+        if a.quality=='fast':
+            from fast_export import export_frame
+            export_frame(scene,work,i,count)
+            continue
         scene.render.filepath=str(Path(work)/f'{i:04d}.png')
         bpy.ops.render.render(write_still=True)
         print(f'PHONK frames {i+1} {count}',flush=True)

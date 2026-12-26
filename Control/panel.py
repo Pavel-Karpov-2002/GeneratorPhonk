@@ -106,7 +106,7 @@ def validate(d):
     if d.get('rhythm','auto') not in ('auto',*BANK): raise ValueError('Ритм')
     d['bass']=int(d.get('bass',100))
     if not 0<=d['bass']<=140: raise ValueError('Бас 808')
-    if d.get('quality','full') not in ('full','preview'): raise ValueError('Качество')
+    if d.get('quality','fast') not in ('fast','full','preview'): raise ValueError('Качество')
     if d['mode'] not in ['video','control']: raise ValueError('Режим')
     if d['style'] not in ['Brazilian Funk','Night Shift','Dark','Classic','Melodic Phonk'] or d['scene'] not in ['neon','ice','sunset','japan','pursuit']: raise ValueError('Стиль')
     if d['aspect'] not in ['16:9','9:16','both','off']: raise ValueError('Формат')
@@ -133,7 +133,9 @@ def render_clip(cmd,log,progress):
             if not raw.startswith(b'PHONK '): continue
             _,stage,a,b=raw.decode().split()
             a,b=int(a),int(b)
-            start,span,label={'frames':(0,85,'Кадр '+str(a)+' из '+str(b)),
+            start,span,label={'poses':(0,15,f'Blender · анимация {a} из {b}'),
+                              'raster':(15,84,f'OpenGL · Кадр {a} из {b}'),
+                              'frames':(0,85,'Кадр '+str(a)+' из '+str(b)),
                               'loop':(85,5,'Кодирование цикла'),
                               'movie':(85,14,'Сборка MP4')}[stage]
             progress(label,start+int(span*a/b))
@@ -218,7 +220,7 @@ def run(j):
                     path=VIDEOS/(j['id']+'-'+num+'-'+aspect.replace(':','x')+'.mp4')
                     if not (V/'render.py').exists(): raise ValueError('Модуль Video/render.py ещё не готов')
                     with (Q/(j['id']+'.log')).open('ab') as log:
-                        render_clip([sys.executable,str(V/'render.py'),'--audio',str(src),'--output',str(path),'--style',d['scene'],'--aspect',aspect,'--quality',d.get('quality','full'),'--bpm',str(d['bpm'])],log,progress)
+                        render_clip([sys.executable,str(V/'render.py'),'--audio',str(src),'--output',str(path),'--style',d['scene'],'--aspect',aspect,'--quality',d.get('quality','fast'),'--bpm',str(d['bpm'])],log,progress)
                     if not path.stat().st_size: raise ValueError('Пустой ролик')
                     done+=1
                     if combined:
@@ -314,13 +316,13 @@ class Handler(music.Studio):
             threading.Thread(target=run,args=(j,),daemon=True).start()
             self.send({'id':j['id']})
         except Exception as e: self.send({'error':str(e)},code=400)
-URL='http://127.0.0.1:51874'
+URL='http://127.0.0.1:51875'
 if __name__=='__main__':
     from urllib.request import urlopen
     page=URL+(sys.argv[1] if len(sys.argv)>1 else '/control')
     class LocalServer(ThreadingHTTPServer):
         allow_reuse_address=False
-    try: server=LocalServer(('127.0.0.1',51874),Handler)
+    try: server=LocalServer(('127.0.0.1',51875),Handler)
     except OSError:
         if json.load(urlopen(URL+'/ping',timeout=2)).get('app')=='skidveil': webbrowser.open(page)
         else: raise
