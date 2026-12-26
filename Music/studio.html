@@ -1,0 +1,159 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/SKIDVEIL/Avatar.png"><script>if(["51860","51861","51862","51863","51864","51865","51866","51867","51868","51869","51870","51871"].includes(location.port))location.replace("http://127.0.0.1:51872"+location.pathname)</script><title>SKIDVEIL • Phonk Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111215;color:#f6f5f4;font:15px "Segoe UI",sans-serif}main{max-width:1180px;margin:auto;padding:0 36px 50px}
+header,.row,.ctrl,nav{display:flex;align-items:center;gap:16px}header{height:80px}header img{width:45px;border-radius:8px}header b{font:italic 900 22px Arial;letter-spacing:-1px}small,label,.dim{color:#b6b7be}header span{margin-left:auto;color:#babcc4}h1,h2,p{margin:0}h1{font:italic 900 clamp(30px,5vw,62px)/1 Arial;letter-spacing:-2px;overflow-wrap:anywhere}h2{font-size:21px;margin-bottom:20px}
+.hero{background:linear-gradient(90deg,#09090af5,#09090ab0 51%,transparent 80%),url(/SKIDVEIL/Banner.jpg) center 55%/cover;border-radius:16px 16px 0 0;padding:34px;min-height:180px;display:grid;align-content:center;gap:12px}
+#meta{color:#ddd;font-variant-numeric:tabular-nums}nav,.ctrl{background:#202125;padding:18px 26px;border-radius:0 0 16px 16px}
+button,input,select,a{font:inherit;color:inherit;background:#292a30;border:1px solid #404147;border-radius:7px;padding:10px 12px;min-width:0}button,a{cursor:pointer;text-decoration:none;font-weight:600;white-space:nowrap}button:hover,a:hover{background:#393a40}button:disabled{opacity:.5;cursor:wait}#play,.primary{background:#dd2436;border:0;color:white}#play{width:48px;height:48px;border-radius:50%;font-size:19px;flex-shrink:0}.primary:hover,#play:hover{background:#f63847}canvas{width:100%;height:58px;cursor:pointer;min-width:0}time{font-variant-numeric:tabular-nums;font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:54px;margin:32px 0}label{display:block;font-size:14px}input,select{width:100%;margin-top:7px;color:white}input[type=range]{accent-color:#f44656;padding:0;margin:0;cursor:pointer}output{color:white;min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
+.row>*{flex:1}.row{margin-bottom:15px}.slider{display:grid;grid-template-columns:104px 1fr 54px;gap:12px;align-items:center;height:36px}.primary{width:100%;padding:14px}.ctrl{padding:0;background:none;margin-top:18px}.ctrl label{flex:1}hr{border:none;border-top:1px solid #35363c;margin:18px 0}#status{padding-top:10px;color:#d0d0d5}#history{max-width:52%;margin:0}#stems{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}#stems a{font-size:13px;padding:6px 12px}.top{justify-content:space-between;margin-bottom:18px}.top h2{margin:0}#info{font-size:13px;margin:8px 0 15px}.row button{flex:0 0 auto;align-self:end}#links{display:flex;gap:8px}
+@media(max-width:780px){main{padding:0 15px 26px}.grid{grid-template-columns:1fr;gap:24px}nav{flex-wrap:wrap;gap:10px;padding:14px}canvas{flex:1;min-width:90px}#links{width:100%;justify-content:end}.hero{padding:20px;background-position:70% 55%}header span{font-size:13px}.top{flex-wrap:wrap}#history{max-width:100%}}
+header{flex-wrap:wrap;height:auto;padding:16px 0} header a{background:none;border:none;padding:0;font-weight:400}#beatChoice[hidden]{display:none}[hidden]{display:none!important}</style>
+<main><header><img src="/SKIDVEIL/Avatar.png" alt=""><b>SKIDVEIL</b><span>Музыка</span><a href="/video">Видео</a><a href="/control">Управление</a></header>
+<details style="margin:12px 0 24px"><summary style="cursor:pointer">Night Shift • Drift Phonk через AudioGen</summary>
+<p>Оригинальный Night Shift</p><audio controls preload="none" style="width:100%" src="/NightShift-Demo.mp3"></audio>
+<p>Night Run • новая композиция</p><audio controls preload="none" style="width:100%" src="/NightRun.mp3"></audio>
+<p>AudioGen запускается кнопкой «Создать трек». Задание для чата можно скопировать отдельно.</p>
+<button type="button" id="newTake">Скопировать задание для AudioGen</button>
+<script>
+document.getElementById('newTake').onclick=async function(){
+ const options=['Open on full drums with a low bass riff. Cut to a sparse cinematic verse before a double-time finale.','Start with wide minor chords and a slowly emerging broken rhythm. Drop into low syncopated 808 phrases, then a short halftime outro.','Open with an isolated bass slide. Alternate a rolling triplet groove with dead stops, then resolve into a straight driving rhythm.','Begin with clipped muted low strings. Build through a long crescendo to a four-on-the-floor section, finish on a loose beat with syncopated stops.']
+ const index=(Number(localStorage.getItem('driftOrder')||-1)+1)%options.length
+ const cfg={seconds:Number(document.querySelector('[name="length"]').value),seed:Math.floor(Math.random()*1e9),caption:{description:'Original instrumental drift phonk. 160 BPM, dark night drive. Huge sliding 808, crunchy kick, dry snare, muted low synth hook and atmospheric bass. Invent a fresh chord progression, new lead rhythm and unique arrangement. No bells, high notes, bright metallic leads or vocals. '+options[index]}}
+ await navigator.clipboard.writeText('Создай через AudioGen новый трек. '+JSON.stringify(cfg))
+ localStorage.setItem('driftOrder',index)
+ this.textContent='Скопировано • вариант '+(index+1)
+}
+</script></details>
+<div class="row top"><h2>Прослушивание</h2><select id="history" aria-label="Открыть проект"></select></div>
+<section class="hero"><h1 id="name">Новый трек</h1><p id="meta"></p><p id="copyText"></p></section>
+<nav><button id="play" aria-label="Воспроизвести или поставить на паузу">▶</button><time id="now">0:00</time><canvas id="wave" width="1600" height="120" tabindex="0" aria-label="Перемотка стрелками"></canvas><time id="end">0:00</time><div id="links"></div></nav>
+<div id="stems"></div><audio id="audio" preload="auto"></audio>
+<form id="form"><div class="grid"><section><h2>Проект</h2>
+<div class="row"><label>Название<input name="title" maxlength="45" placeholder="Автоматически"></label></div>
+<div class="row"><label>Источник<select id="source" name="source"><option value="">Создать новый трек</option></select></label></div>
+<p class="dim" id="info">Для импорта положите WAV, MP3 или FLAC в папку Music и обновите страницу.</p>
+<div id="compose"><div class="row"><label>Генератор<select name="engine"><option value="audiogen">AudioGen · Codex</option><option value="local">Локальный синтез</option></select></label><label>Стиль<select name="style"><option>Brazilian Funk</option><option value="Melodic Phonk">Melodic Phonk • Incident</option><option value="Night Shift" selected>Night Shift • Drift Phonk</option><option>Dark</option><option>Classic</option></select></label></div><div class="row"><label>Форма композиции<select name="form"><option value="auto">Авто • шесть разных форм</option><option value="rush">4/4 • Сразу в дроп</option><option value="slow">4/4 • Половинный пульс</option><option value="wave">4/4 • Длинное нарастание</option><option value="broken">4/4 • Ломаный ритм</option><option value="waltz">3/4 • Три доли</option><option value="roll">6/8 • Триольное движение</option></select></label><label id="beatChoice">Ритм Brazilian Funk<select name="rhythm"><option value="auto">Авто • менять каждый трек</option><option value="tambor">Tambor • барабанные ответы</option><option value="mandela">Mandela • ломаная бочка</option><option value="half">Half-time • редкие удары</option><option value="drive">Drive • ровный пульс</option><option value="swing">Swing • смещённые акценты</option><option value="breaks">Breaks • частые сбивки</option></select></label></div><div class="row"><label>Темп, BPM<input type="number" name="bpm" min="60" max="190" value="160" required></label><label>Длина, с (±15%)<input type="number" name="length" min="15" max="300" value="120" required></label></div>
+<div class="row"><label>Номер вариации<input type="number" name="seed" min="0" max="999999" value="712" required></label><button type="button" id="roll">Новый бит</button></div><label><input id="keepSeed" type="checkbox" style="width:auto"> Закрепить номер вариации</label></div></section>
+<section><h2>Микс и мастеринг</h2><div id="sliders"></div><p id="mixed" class="dim" hidden>Обработка готового микса целиком. Для управления партиями выберите синтез нового трека.</p>
+<hr><div class="row"><label>Версия<select name="speed"><option>Original</option><option>Slowed</option><option>Super Slowed</option><option>Sped Up</option></select></label><label>Цель, LUFS<input name="target" type="number" min="-18" max="-9" required value="-12"></label></div>
+<button class="primary" id="run">Создать трек</button><progress id="meter" aria-label="Создание трека" hidden style="width:100%;accent-color:#f44356;margin-top:12px" max="100"></progress><p role="status" id="status"></p></section></div></form><details style="margin:22px 0"><summary style="cursor:pointer">Black Voltage · Dark Phonk / 808 · 140 BPM · 2:23</summary>
+<p>Инструментал AudioGen. Для нового минуса скопируйте задание и отправьте его в чат с AudioGen.</p>
+<audio controls preload="none" style="width:100%" src="/BlackVoltage.mp3"></audio>
+<button type="button" id="copyDark">Копировать задание для AudioGen</button>
+<script>
+document.getElementById('copyDark').onclick=async function(){
+ const config={"seed": 612934, "seconds": 143, "caption": {"description": "Dark cinematic phonk and bass trap instrumental at 140 BPM in F minor. Deep sustained 808 with pitch slides, punchy kick, dry snare and soft muted hats. Warm low bowed cello, dense low synth growls and dark filtered chords. Keep melodic lines below middle C. No bells, cowbells, chimes, bright plucks, high leads, metallic ringing, whistling, vocals or spoken tags.", "genres": ["dark phonk", "bass trap", "dubstep"]}, "sections": [{"start": 0, "end": 12, "description": "A lone eerie muted low cello phrase opens through a narrow filter, stereo echoes then a sub impact and a quick accelerating retrigger build."}, {"start": 12, "end": 26, "description": "First hook: punchy half-time kick snare and low distorted 808 slides, clipped growling mid bass responding to low strings. Fast drum fill into silence."}, {"start": 26, "end": 47, "description": "Verse backing: pull out the lead. Sparse spacious snare, dark sustained chords, heartbeat low end. Gradually introduce rolling hats and a deep cello counterline."}, {"start": 47, "end": 61, "description": "Build: tense repeated cello attacks, rising bass filter, stuttering snare rolls, a full beat of dead air right before the downbeat."}, {"start": 61, "end": 82, "description": "Main drop: a new bold descending bowed low string and gritty short rhythmic synth riff answering the sub. Hard snare, downward slides, abrupt gated stops, half-time swagger."}, {"start": 82, "end": 96, "description": "Filtered breakdown: warm low strings in a deeper register, echo tails and distant sub swells. Rebuild with snare triplets."}, {"start": 96, "end": 116, "description": "Second verse: sparse syncopated 808 beat, contrasting chord movement, low cello responses, space for a lead."}, {"start": 116, "end": 137, "description": "Final massive drop: layered cello and growling midbass call and response, alternate syncopations, muted fills. Bring back opening motif."}, {"start": 137, "end": 143, "description": "Decelerating gated bass stabs, hard final sub hit, natural reverb decay into silence."}]}
+ config.seed=Math.floor(Math.random()*1000000000)
+ await navigator.clipboard.writeText('Создай новый оригинальный инструментал через AudioGen по этим параметрам. Сохрани стиль, придумай новую мелодию. '+JSON.stringify(config))
+ this.textContent='Задание скопировано'
+}
+</script></details></main>
+<script>
+const $=id=>document.getElementById(id), f=$('form'),a=$('audio'),c=$('wave'),ctx=c.getContext('2d')
+let projects=[],peaks=[],loaded=0
+for(const [k,l,v] of [['Drums','Ударные',95],['808','Бас 808',100],['Cowbell','Мелодия',90],['FX','Эффекты',70],['grit','Дисторшн',65]]){
+ const row=document.createElement('label')
+ row.className='slider'
+ row.innerHTML=l+'<input type="range" name="'+k+'" max="'+(k==='grit'?100:140)+'" value="'+v+'"><output>'+v+'%</output>'
+ row.querySelector('input').oninput=e=>row.lastChild.value=e.target.value+'%'
+ $('sliders').append(row)
+}
+function updateLength(){
+ const field=f.elements.namedItem('length'),n=Number(field.value),delta=Math.floor(n*15/100)
+ field.closest('label').firstChild.textContent='Длина, с (±15%) '+(field.validity.valid?' · '+(n-delta)+'–'+(n+delta):'')
+}
+f.elements.namedItem('length').addEventListener('input',updateLength)
+f.addEventListener('change',updateLength)
+updateLength()
+function mode(){
+ updateLength()
+ $('beatChoice').hidden=f.elements.namedItem('style').value!=='Brazilian Funk'
+ let file=!!$('source').value
+ const online=f.elements.engine.value==='audiogen'
+ $('compose').hidden=file
+ $('sliders').hidden=file||online
+ f.elements.namedItem('form').closest('label').hidden=online
+ if(online)$('beatChoice').hidden=true
+ $('mixed').textContent=file?'Обработка готового микса.':'AudioGen через Codex · инструментал без колокольчиков. Раздельные партии доступны в локальном режиме.'
+ $('mixed').hidden=!file&&!online
+ $('run').textContent=file?'Обработать трек':'Создать трек'
+}
+$('source').onchange=f.elements.engine.onchange=mode
+mode()
+f.elements.namedItem('style').onchange=e=>{mode();f.elements.namedItem('bpm').value=e.target.value==='Melodic Phonk'?75:e.target.value==='Brazilian Funk'?110:160
+ if(e.target.value==='Melodic Phonk')f.elements.namedItem('length').value=155
+}
+f.elements.seed.oninput=()=>$('keepSeed').checked=true
+$('roll').onclick=()=>{
+ const old=Number(f.elements.seed.value)
+ const family=(old+1+Math.floor(Math.random()*5))%6
+ f.elements.seed.value=6*Math.floor(Math.random()*166666)+family
+}
+function clock(s){return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')}
+function draw(){
+ ctx.clearRect(0,0,1600,120)
+ peaks.forEach((v,i)=>{ctx.fillStyle=i/600<a.currentTime/a.duration?'#ff4054':'#c6c7ce';ctx.fillRect(i*1600/600,60-57*v,2,114*v+1)})
+ $('now').textContent=clock(a.currentTime)
+}
+a.ontimeupdate=draw
+a.onplay=()=>$('play').textContent='Ⅱ'
+a.onpause=()=>$('play').textContent='▶'
+$('play').onclick=()=>a.paused?a.play().catch(()=>msg('Сначала создайте трек.')):a.pause()
+c.onclick=e=>{if(a.duration)a.currentTime=a.duration*e.offsetX/c.clientWidth}
+c.onkeydown=e=>{if(a.duration&&['ArrowRight','ArrowLeft'].includes(e.key))a.currentTime+=e.key==='ArrowRight'?5:-5}
+const msg=t=>$('status').textContent=t
+async function api(url,obj){
+ const r=await fetch(url,obj?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)}:{})
+ const data=await r.json()
+ if(!r.ok)throw Error(data.error)
+ return data
+}
+function show(p,restore=true){
+ const d=p.settings,url='/Exports/'+encodeURIComponent(p.folder)+'/'
+ if(restore){
+ f.elements.namedItem('form').value=d.form||'auto';f.elements.namedItem('rhythm').value=d.rhythm||'auto';f.elements.namedItem('style').value=d.style||'Classic';for(const [k,v] of Object.entries(d)){const el=f.elements.namedItem(k);if(!el||k==='engine')continue;el.value=k==='length'?(d.requestedLength||v):v;if(el.type==='range')el.dispatchEvent(new Event('input'))}
+ mode()
+ }
+ $('name').textContent=d.title
+ $('copyText').textContent=p.description||''
+ $('meta').textContent=[d.speed,(d.source?'≈ '+p.tempo:Math.round(d.bpm*({Original:1,Slowed:.85,'Super Slowed':.72,'Sped Up':1.16}[d.speed])))+' BPM',p.lufs+' LUFS',p.peak+' dBTP'].join('   /   ')
+ if(p.arrangement)$('meta').textContent+=' / '+p.arrangement.meter+' / '+p.arrangement.form
+ a.src=url+'Master.mp3'
+ peaks=p.wave;draw();$('end').textContent=clock(Math.round(p.seconds))
+ $('links').replaceChildren();$('stems').replaceChildren()
+ for(const file of ['Master.wav','Master.mp3',...(d.source||d.engine==='audiogen')?[]:['Drums.wav','808.wav',p.melodyFile||'Cowbell.wav','FX.wav'],'Project.json']){
+ let link=document.createElement('a');link.href=url+file;link.download=p.folder+'-'+file
+ link.textContent=file.startsWith('Master')?file.slice(7).toUpperCase():file
+ $(file.startsWith('Master')?'links':'stems').append(link)
+ }
+}
+function list(){
+ $('history').replaceChildren(...projects.map((p,i)=>new Option(p.settings.title+' / '+p.settings.speed+' • '+p.folder.slice(-5),i)))
+}
+async function openProject(restore=true){
+ const id=++loaded,p=projects[$('history').value]
+ if(!p)return
+ try{if(!p.wave)Object.assign(p,await api('/view',{folder:p.folder}));if(id===loaded){show(p,restore);if(!$('keepSeed').checked)$('roll').onclick()}}catch(e){msg(e.message)}
+}
+$('history').onchange=openProject
+f.onsubmit=async e=>{
+ e.preventDefault();loaded++
+ const d=Object.fromEntries(new FormData(f))
+ const controls=[...f.querySelectorAll('input,button,select'),$('history')]
+ controls.forEach(x=>x.disabled=true);msg('Идёт запись и мастеринг…')
+ const meter=$('meter');meter.hidden=false;meter.value=0
+ const key=d.progressId=crypto.randomUUID()
+ let active=true
+ async function poll(){
+  try{const r=await api('/progress/'+key);if(active&&r.label){if(r.percent==null)meter.removeAttribute('value');else meter.value=r.percent;msg(r.label+(r.percent==null?'':' • '+r.percent+'%'))}}catch{}
+  if(active)setTimeout(poll,260)
+ }
+ poll()
+ try{const p=await api('/render',d);meter.value=100;projects.unshift(p);list();show(p);if(!d.title.trim())f.elements.namedItem('title').value='';msg(clock(Math.round(p.seconds))+' · Сохранено в Exports / '+p.folder);if(!d.source&&!$('keepSeed').checked)$('roll').onclick()}
+ catch(e){meter.hidden=true;msg(e.message)}finally{active=false;controls.forEach(x=>x.disabled=false)}
+}
+api('/list').then(r=>{projects=r.projects;for(const audio of document.querySelectorAll('audio[src$=".mp3"]'))if(!r.files.includes(audio.getAttribute('src').slice(1))){audio.hidden=true;if(audio.previousElementSibling?.tagName==='P')audio.previousElementSibling.hidden=true}for(const file of r.files)$('source').add(new Option(file,file));list();$('roll').onclick();openProject(false)}).catch(e=>msg(e.message))
+</script></html>
+

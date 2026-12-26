@@ -1,0 +1,39 @@
+{
+  "seconds": 60,
+  "seed": 804179,
+  "caption": {
+    "description": "Original instrumental night drive drift phonk. 160 BPM in D minor. Cinematic, threatening and hypnotic, polished underground Memphis production. Short low-mid syncopated muted synth riff with a gritty sampler texture and a dark wide pad. Enormous smooth sliding 808s with saturated harmonics, very punchy detailed kick, cracking fat snare, tight soft rolling hats, small reverse scratches. No bells, no cowbells, no chimes, no high lead, no vocals. Leave breathing room. A composed evolving record with deliberate changes in bass movement, lead rhythm and drum pocket."
+  },
+  "sections": [
+    {
+      "start": 0,
+      "end": 6,
+      "description": "Bandpassed tape intro, ominous low synth hook in short uneven bursts, rising reverse air and a beat of silence."
+    },
+    {
+      "start": 6,
+      "end": 18,
+      "description": "Sudden full stereo drop, thick sub slides, half-time snare and swung rapid hats. Riff descends then gets answered by distorted low chords."
+    },
+    {
+      "start": 18,
+      "end": 30,
+      "description": "Flip to driving four-on-the-floor with a new angular bass melody and chopped low string stabs, brief stops."
+    },
+    {
+      "start": 30,
+      "end": 36,
+      "description": "Abrupt drumless wide cinematic suspension. Slowly bending dark chord, filtered echoes of the intro, reverse swell."
+    },
+    {
+      "start": 36,
+      "end": 54,
+      "description": "Second powerful drop, new syncopated kick pattern. Deep snarling bass trades phrases with the low muted synth, double-time snare fill into final variation."
+    },
+    {
+      "start": 54,
+      "end": 60,
+      "description": "Return of intro riff over full drums for two bars, clean emphatic final downbeat and sub decay to silence."
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "seed": 612934,
+  "seconds": 143,
+  "caption": {
+    "description": "Dark cinematic phonk and bass trap instrumental at 140 BPM in F minor. Deep sustained 808 with pitch slides, punchy kick, dry snare and soft muted hats. Warm low bowed cello, dense low synth growls and dark filtered chords. Keep melodic lines below middle C. No bells, cowbells, chimes, bright plucks, high leads, metallic ringing, whistling, vocals or spoken tags.",
+    "genres": [
+      "dark phonk",
+      "bass trap",
+      "dubstep"
+    ]
+  },
+  "sections": [
+    {
+      "start": 0,
+      "end": 12,
+      "description": "A lone eerie muted low cello phrase opens through a narrow filter, stereo echoes then a sub impact and a quick accelerating retrigger build."
+    },
+    {
+      "start": 12,
+      "end": 26,
+      "description": "First hook: punchy half-time kick snare and low distorted 808 slides, clipped growling mid bass responding to low strings. Fast drum fill into silence."
+    },
+    {
+      "start": 26,
+      "end": 47,
+      "description": "Verse backing: pull out the lead. Sparse spacious snare, dark sustained chords, heartbeat low end. Gradually introduce rolling hats and a deep cello counterline."
+    },
+    {
+      "start": 47,
+      "end": 61,
+      "description": "Build: tense repeated cello attacks, rising bass filter, stuttering snare rolls, a full beat of dead air right before the downbeat."
+    },
+    {
+      "start": 61,
+      "end": 82,
+      "description": "Main drop: a new bold descending bowed low string and gritty short rhythmic synth riff answering the sub. Hard snare, downward slides, abrupt gated stops, half-time swagger."
+    },
+    {
+      "start": 82,
+      "end": 96,
+      "description": "Filtered breakdown: warm low strings in a deeper register, echo tails and distant sub swells. Rebuild with snare triplets."
+    },
+    {
+      "start": 96,
+      "end": 116,
+      "description": "Second verse: sparse syncopated 808 beat, contrasting chord movement, low cello responses, space for a lead."
+    },
+    {
+      "start": 116,
+      "end": 137,
+      "description": "Final massive drop: layered cello and growling midbass call and response, alternate syncopations, muted fills. Bring back opening motif."
+    },
+    {
+      "start": 137,
+      "end": 143,
+      "description": "Decelerating gated bass stabs, hard final sub hit, natural reverb decay into silence."
+    }
+  ]
+}
