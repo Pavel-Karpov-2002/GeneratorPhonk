@@ -314,13 +314,13 @@ class Handler(music.Studio):
             threading.Thread(target=run,args=(j,),daemon=True).start()
             self.send({'id':j['id']})
         except Exception as e: self.send({'error':str(e)},code=400)
-URL='http://127.0.0.1:51873'
+URL='http://127.0.0.1:51874'
 if __name__=='__main__':
     from urllib.request import urlopen
     page=URL+(sys.argv[1] if len(sys.argv)>1 else '/control')
     class LocalServer(ThreadingHTTPServer):
         allow_reuse_address=False
-    try: server=LocalServer(('127.0.0.1',51873),Handler)
+    try: server=LocalServer(('127.0.0.1',51874),Handler)
     except OSError:
         if json.load(urlopen(URL+'/ping',timeout=2)).get('app')=='skidveil': webbrowser.open(page)
         else: raise

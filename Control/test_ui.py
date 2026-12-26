@@ -4,7 +4,7 @@ with sync_playwright() as pw:
  p=b.new_page(viewport={'width':1180,'height':940})
  p.on('pageerror',lambda e: print(e))
  for path,selector in [('/','#links a'),('/video','#jobs article'),('/control','#jobs article')]:
-  p.goto('http://127.0.0.1:51873'+path,wait_until='domcontentloaded')
+  p.goto('http://127.0.0.1:51874'+path,wait_until='domcontentloaded')
   p.wait_for_selector(selector,timeout=14000)
   print(path,p.title())
   if path=='/video':

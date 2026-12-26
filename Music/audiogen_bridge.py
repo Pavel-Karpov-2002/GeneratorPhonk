@@ -1,4 +1,5 @@
-import random, shutil, subprocess, time, json, sys, threading, wave
+import random, shutil, subprocess, json, sys, wave
+from sound_client import request_clip
 from pathlib import Path
 
 STYLES={
@@ -32,19 +33,18 @@ def generate(d,folder,progress):
     helper=helpers[-1]
     clips=[]
     for i,seconds in enumerate(parts):
-        action="Use Sound generate_audio"
-        if i:
-            state=clips[-1].with_suffix('.dat')
-            action=f"Use only Sound extend_audio with source_state {state}. Continue the same music seamlessly, keeping tempo and key. Do not start a new recording"
+        tool='extend_audio' if i else 'generate_audio'
         ending="Finish cleanly." if i==len(parts)-1 else "Continue the groove through the boundary, no ending yet."
-        prompt=f"""Use the audiogen generate-audio skill. {action}. Request exactly one instrumental clip with seconds={seconds} (new audio only), seed={int(d['seed'])+i}.
-Caption: {STYLES[d['style']]}, {int(d['bpm'])} BPM in {key} minor. Huge smooth sliding 808 with saturated harmonics, punchy kick, fat dry snare, soft tight hats. No bells, cowbells, chimes, bright treble, high leads or vocals. Overall composition: {shape}. Change bass movement, melody and drum pocket. {ending}
-The host handles all other sections and saves the original WAV and matching state via a private nonterminal pipe from Sound events. Do not write files, run shell or Node, print links, expose IDs or use other tools besides Sound and skill reading. Never generate a replacement. Poll pending results per skill. Reply only DONE or a short failure code."""
+        direction="Continue the previous music seamlessly. Develop a contrasting breakdown and a fresh bass pattern." if i else "Open with a distinctive muted riff."
+        if i and i==len(parts)-1:direction="Continue seamlessly, bring back the original hook with an intense new drum variation and a final drop."
+        caption=f"Instrumental {STYLES[d['style']]}, {int(d['bpm'])} BPM in {key} minor. Huge smooth sliding 808 with saturated harmonics, punchy kick, fat dry snare, soft tight hats. No bells, cowbells, chimes, bright treble, high leads or vocals. Overall composition: {shape}. {direction} {ending}"
+        args=dict(caption=dict(description=caption),seconds=seconds,seed=int(d['seed'])+i)
+        if i:args['source_state']=str(clips[-1].with_suffix('.dat').resolve())
         label=f'AudioGen · {n} с · часть {i+1}/{len(parts)} ({seconds} с)'
         def update(stage,_):
             progress(stage,int(78*sum(parts[:i])/n) or None)
         try:
-            clip=fetch(cli,helper,folder,prompt,update,label)
+            clip=fetch(cli,helper,folder,tool,args,update,label)
             with wave.open(str(clip),'rb') as src:
                 if abs(src.getnframes()/src.getframerate()-seconds)>.1:
                     raise ValueError('Длина WAV не соответствует запросу')
@@ -64,94 +64,17 @@ The host handles all other sections and saves the original WAV and matching stat
                 out.writeframes(src.readframes(src.getnframes()))
     return joined
 
-def fetch(cli,helper,folder,prompt,progress,label):
+def fetch(cli,helper,folder,tool,args,progress,label):
     flags=getattr(subprocess,'CREATE_NO_WINDOW',0)
     progress(label+' · запуск',None)
-    links={}
-    trace=Trace()
-    with subprocess.Popen([cli,'exec','--ephemeral','--json','--skip-git-repo-check','-s','read-only','-'],
-            cwd=folder,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,creationflags=flags) as proc:
-        start=time.monotonic()
-        def timeout():
-            trace.reason='Истекло время ожидания Codex'
-            proc.kill()
-        timer=threading.Timer(1200,timeout)
-        timer.start()
-        stopped=threading.Event()
-        phase=['запуск']
-        def heartbeat():
-            while not stopped.wait(5):
-                progress(label+f' · {phase[0]} · {int(time.monotonic()-start)} с',None)
-        ticker=threading.Thread(target=heartbeat,daemon=True)
-        ticker.start()
-        try:
-            proc.stdin.write(prompt.encode())
-            proc.stdin.close()
-            for raw in proc.stdout:
-                try:event=json.loads(raw)
-                except (ValueError,UnicodeError):continue
-                stage=trace.observe(event,links)
-                if stage:phase[0]=stage
-                if stage:progress(label+f' · {stage} · {int(time.monotonic()-start)} с',None)
-        finally:
-            timer.cancel()
-            stopped.set()
-            ticker.join()
+    links=request_clip(cli,folder,tool,args,progress,label)
     wav=links.get('audio/wav')
-    if not wav:raise ValueError(trace.failure(proc.returncode))
     progress(label+' · сохранение',None)
     for link in links.values():
         r=subprocess.run([sys.executable,'-I',helper],cwd=folder,input=json.dumps(link).encode(),
                          capture_output=True,timeout=100,creationflags=flags)
         if r.returncode:raise ValueError('Не удалось сохранить результат AudioGen. Проверьте историю Sound.')
+    if not wav:raise ValueError('Sound не вернул WAV')
     path=folder/wav['name']
     if not path.with_suffix('.dat').exists():raise ValueError('WAV сохранён без файла продолжения AudioGen')
     return path
-
-class Trace:
-    """Expose only fixed status strings. Never persist raw events or signed links."""
-    def __init__(self):
-        self.called=False
-        self.reason=''
-        self.failed=False
-
-    def observe(self,event,links):
-        item=event.get('item') or {}
-        tool=(item.get('tool') or '').split('.')[-1].split('__')[-1]
-        sound=tool in ('generate_audio','get_audio_result','extend_audio')
-        if sound:
-            self.called=True
-            result=item.get('result') or {}
-            for block in result.get('content',[]):
-                if block.get('type')=='resource_link' and block.get('mimeType') in ('audio/wav','application/octet-stream'):
-                    links.setdefault(block['mimeType'],block)
-            self.failed |= item.get('status')=='failed' or bool(item.get('error'))
-        if sound or event.get('type') in ('error','turn.failed') or item.get('type')=='agent_message':
-            blocks=(item.get('result') or {}).get('content',[])
-            evidence=json.dumps([event.get('message'),event.get('error'),item.get('error'),item.get('text'),
-                                 [b.get('text') for b in blocks if b.get('type')=='text']],ensure_ascii=False).lower()
-            for code,message in (
-                ('resource_exhausted','Sound занят или достигнут лимит'),
-                ('rate_limit','Достигнут лимит запросов'),
-                ('usage limit','Исчерпан лимит Codex'),
-                ('unauthorized','Ошибка авторизации'),
-                ('authentication_failed','Ошибка авторизации'),
-                ('duration_exceeded','Sound отклонил длительность'),
-                ('moderation_blocked','Sound заблокировал фрагмент'),
-                ('invalid_source_state','Sound не принял файл продолжения'),
-                ('unconfirmed','Запуск не подтверждён Sound'),
-                ('unknown tool','Инструмент Sound недоступен'),
-                ('sandbox','Ошибка среды выполнения Codex'),
-                ('pending','Sound ещё не подтвердил готовность')):
-                if code in evidence:
-                    self.reason=message
-                    break
-        if sound:return 'проверка результата' if tool=='get_audio_result' else 'запрос Sound'
-        if event.get('type')=='turn.started':return 'Codex подключён'
-
-    def failure(self,code):
-        if self.reason:return self.reason
-        if not self.called:
-            return f'Codex завершился без вызова Sound (код {code})'
-        if self.failed:return 'Ошибка вызова Sound'
-        return 'Sound не вернул WAV. Статус записи не подтверждён'
