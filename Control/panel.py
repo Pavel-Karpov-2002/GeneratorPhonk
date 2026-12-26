@@ -1,11 +1,13 @@
 import time,sys,os,uuid,json,threading,subprocess,datetime as dt,webbrowser,traceback
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 C=Path(__file__).resolve().parent
 BASE=C.parent
 V=BASE/'Video'
 sys.path[:0]=[str(BASE/'Music'),str(C/'vendor')]
 import studio as music
 import production,release
+from planner import Planner,active,instant
 from audiogen_bridge import duration
 from urllib.parse import urlsplit,unquote
 from http.server import ThreadingHTTPServer
@@ -46,7 +48,7 @@ def checkpoint(job):
         snapshot['warning']='Не удалось записать статус на диск. '+type(exc).__name__
         with io_lock: pending[path]=snapshot
         print('Job',job['id'],'checkpoint failed:',exc,file=sys.stderr,flush=True)
-        if job['settings'].get('publish') and job['status'].startswith('Отправка'):
+        if job['settings'].get('publish') and ('upload' in job.get('lanes',{}) or job['status'].startswith('Отправка')):
             raise RuntimeError('Не удалось сохранить состояние загрузки') from exc
     else:
         with io_lock: pending.pop(path,None)
@@ -127,65 +129,222 @@ def validate(d):
     return d
 
 def render_clip(cmd,log,progress):
-    with subprocess.Popen(cmd,cwd=V,stdout=subprocess.PIPE,stderr=subprocess.STDOUT) as proc:
+    env=os.environ.copy()
+    runtime=V/'.runtime'
+    exe=runtime/'SKIDVEIL-Render.exe'
+    if os.name=='nt' and sys.version_info[:2]==(3,12) and exe.exists() and (runtime/'home.txt').exists():
+        home=(runtime/'home.txt').read_text(encoding='utf-8-sig').strip()
+        if (Path(home)/'python312.dll').exists():
+            cmd=[str(exe),*cmd[1:]]
+            env.update(PYTHONHOME=home,PATH=home+os.pathsep+env['PATH'],
+                       PYTHONPATH=os.pathsep.join(str(Path(x).resolve()) for x in sys.path if x.endswith('site-packages')))
+    if hasattr(progress,'control'):env['PHONK_CONTROL']=str(progress.control)
+    gpu='OpenGL'
+    with subprocess.Popen(cmd,cwd=V,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env) as proc:
         for raw in proc.stdout:
             log.write(raw)
+            if raw.startswith(b'OpenGL '):gpu=raw.decode(errors='replace').strip().split('/')[0]
             if not raw.startswith(b'PHONK '): continue
             _,stage,a,b=raw.decode().split()
             a,b=int(a),int(b)
             start,span,label={'poses':(0,15,f'Blender · анимация {a} из {b}'),
-                              'raster':(15,84,f'OpenGL · Кадр {a} из {b}'),
+                              'raster':(15,84,f'{gpu} · Кадр {a} из {b}'),
                               'frames':(0,85,'Кадр '+str(a)+' из '+str(b)),
                               'loop':(85,5,'Кодирование цикла'),
                               'movie':(85,14,'Сборка MP4')}[stage]
             progress(label,start+int(span*a/b))
         if proc.wait(): raise RuntimeError('Blender')
 
+def capacity(d):
+    """Conservative admission check for a second renderer on this workstation."""
+    if not d.get('parallel',True) or d.get('quality','fast')!='fast':return False
+    import shutil
+    try:
+        import psutil
+        if (psutil.cpu_count() or 1)<4 or psutil.virtual_memory().available<4*1024**3:return False
+        if shutil.disk_usage(VIDEOS).free<5*1024**3 or psutil.cpu_percent(.25)>80:return False
+        stats=subprocess.check_output(['nvidia-smi','--query-gpu=utilization.gpu,utilization.encoder,memory.free',
+            '--format=csv,noheader,nounits'],timeout=3,stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        gpu,encoder,free=map(int,stats.splitlines()[0].split(b','))
+        return gpu<80 and encoder<75 and free>=1500
+    except (ImportError,OSError,ValueError,IndexError,subprocess.SubprocessError):return False
+
+controls={}
+class Cancelled(Exception):pass
+
+class Gate:
+    def __init__(self,j):
+        self.j=j
+        self.lock=threading.RLock()
+        self.path=Q/(j['id']+'.control')
+        self.ready=threading.Event()
+        self.ready.set()
+        self.cancelled=False
+
+    def change(self,action):
+        with self.lock:
+            if not active(self.j) or self.cancelled:raise ValueError('Серия завершена')
+            if action not in ('pause','resume','cancel'):raise ValueError('Команда')
+            if action=='resume':
+                self.path.unlink(missing_ok=True)
+            else:
+                self.path.write_text(action,encoding='ascii')
+            self.j['control']=action
+            self.cancelled=action=='cancel'
+            if action=='pause':self.ready.clear()
+            else:self.ready.set()
+            checkpoint(self.j)
+
+    def check(self):
+        self.ready.wait()
+        if self.cancelled:raise Cancelled()
+
 def run(j):
+    from concurrent.futures import wait,FIRST_COMPLETED
     d=j['settings']
     aspects=['16:9','9:16'] if d['aspect']=='both' else [] if d['aspect']=='off' else [d['aspect']]
     videos=min(d.get('limit') or 60,d['count']*len(aspects))
     combined=d.get('combine',False)
     outputs=len(aspects) if combined else videos
     total=(d['count'] if d['mode']=='control' else 0)+videos+outputs*(2 if combined else 1)+(2*outputs+1 if d.get('publish') else 0)
-    parts={aspect:[] for aspect in aspects}
-    j['tracks']=[]
+    parts={aspect:{} for aspect in aspects}
+    j.update(tracks=[],lanes={})
     used={d['title']}
-    def finish(path,aspect,name,tracks):
-        nonlocal done
-        begin('Обложка '+aspect,'Выбор кадра и оформление')
-        v=release.metadata(d,name,tracks,aspect)
-        v['file']=path.name
-        v['cover']=production.cover(path,name,release.STYLES[d['style']][0],aspect,len(tracks))
-        j['videos'].append(v)
-        done+=1
-        mark('Обложка готова')
     done=0
-    last=0
-    def progress(label,value):
-        nonlocal last
-        now=time.monotonic()
-        if value not in (0,100,None) and now-last<.15: return
-        last=now
-        j['progress']=dict(label=label,percent=value,step=done+1,total=total,
-                           overall=min(99,int((done*100+(value or 0))/total)))
-        mark(j['status'])
-    def begin(status,label):
-        j['status']=status
-        progress(label,None)
-    def mark(status):
-        j['status']=status
-        checkpoint(j)
+    gate=controls.setdefault(j["id"],Gate(j))
+    lock=gate.lock
+    in_flight=set()
+    uploads=[]
+    failed=threading.Event()
+    last={}
+    next_release=None
+
+    def report(key,title,label,percent=None,complete=False):
+        nonlocal done
+        with lock:
+            now=time.monotonic()
+            if not complete and percent not in (0,None,100) and now-last.get(key,0)<.25:return
+            last[key]=now
+            if complete:
+                done+=1
+                j['lanes'].pop(key,None)
+                last.pop(key,None)
+            else:
+                j['lanes'][key]=dict(title=title,label=label,percent=percent)
+            fraction=sum(row['percent'] or 0 for row in j['lanes'].values())
+            j['status']=' • '.join(x['title'] for x in j['lanes'].values()) or 'Обработка'
+            j['progress']=dict(label=label,percent=percent,step=min(done+1,total),total=total,
+                               overall=min(99,int((done*100+fraction)/total)))
+            checkpoint(j)
+
+    def send_one(v):
+        nonlocal next_release
+        if failed.is_set():return
+        gate.check()
+        try:
+            title='YouTube · '+v['title']+' · '+v['aspect']
+            report('upload',title,'Создание сессии YouTube')
+            now=dt.datetime.now(dt.timezone.utc)
+            when=now+dt.timedelta(minutes=d['delay'])
+            if d.get('startAt'):when=max(when,instant(d['startAt']))
+            if next_release:when=max(when,next_release)
+            next_release=when+dt.timedelta(minutes=d['interval'])
+            def sent(n,size):
+                report('upload',title,f'Отправлено {n/1048576:.1f} из {size/1048576:.1f} МБ' if n<size else 'Подтверждение YouTube',min(99,int(100*n/size)))
+            with lock:
+                v['publishAt']=when.isoformat(timespec='seconds').replace('+00:00','Z')
+                checkpoint(j)
+            gate.check()
+            video_id=upload(session,VIDEOS/v['file'],v['title'],v['publishAt'],d|v,sent)
+            with lock:
+                v['youtube']=video_id
+                report('upload',title,'Принято YouTube',100,True)
+            report('upload',title,'Загрузка обложки')
+            try:
+                production.thumbnail(session,v,VIDEOS/v['cover'],lambda a,b:report('upload',title,a,b))
+                with lock:v['coverUploaded']=True
+            except Exception:
+                with lock:
+                    v['coverUploaded']=False
+                    j['warning']='Видео загружено. Проверьте обложку в YouTube Studio.'
+            report('upload',title,'Обложка YouTube',100,True)
+        except Exception:
+            failed.set()
+            raise
+
+    def finish(path,aspect,name,tracks,order):
+        gate.check()
+        key=path.name
+        report(key,'Обложка '+aspect,'Выбор кадра и оформление')
+        v=release.metadata(d,name,tracks,aspect)
+        v.update(file=path.name,order=order,cover=production.cover(path,name,release.STYLES[d['style']][0],aspect,len(tracks)))
+        with lock:
+            j['videos'].append(v)
+            j['videos'].sort(key=lambda row:row['order'])
+            report(key,'','Обложка готова',100,True)
+            if d.get('publish'):uploads.append(sender.submit(send_one,v))
+
+    def render_one(i,track,aspect,src,order):
+        num=str(i+1).zfill(2)
+        title='Blender '+num+' • '+aspect
+        path=VIDEOS/(j['id']+'-'+num+'-'+aspect.replace(':','x')+'.mp4')
+        def progress(label,value):report(path.name,title,label,value)
+        gate.check()
+        progress.control=gate.path
+        progress('Подготовка сцены',None)
+        cmd=[sys.executable,str(V/'render.py'),'--audio',str(src),'--output',str(path),'--style',d['scene'],
+             '--aspect',aspect,'--quality',d.get('quality','fast'),'--bpm',str(d['bpm'])]
+        with (Q/(path.stem+'.log')).open('ab') as log:
+            render_clip(cmd,log,progress)
+        if not path.stat().st_size:raise ValueError('Пустой ролик')
+        report(path.name,title,'Клип готов',100,True)
+        if not combined:return finish(path,aspect,track['title'],[track],order)
+        item=(path,dict(track,seconds=production.seconds(path)))
+        with lock:
+            parts[aspect][i]=item
+            if len(parts[aspect])!=d['count']:return
+            items=[parts[aspect][k] for k in range(d['count'])]
+        gate.check()
+        mix=VIDEOS/(j['id']+'-mix-'+aspect.replace(':','x')+'.mp4')
+        def joining(label,value):report(mix.name,'Сборник '+aspect,label,value)
+        joining('Сборка всех треков',None)
+        production.join([part for part,_ in items],mix,joining)
+        report(mix.name,'','Сборка завершена',100,True)
+        finish(mix,aspect,d['title'],[t for _,t in items],aspects.index(aspect))
+
+    def drain(all_tasks=False):
+        while in_flight:
+            gate.check()
+            for task in tuple(in_flight):
+                if task.done():
+                    in_flight.remove(task)
+                    task.result()
+            if not in_flight:break
+            if not all_tasks and len(in_flight)<2 and capacity(d):break
+            wait(in_flight,timeout=5,return_when=FIRST_COMPLETED)
+        if failed.is_set():
+            for task in uploads:task.result()
+
     try:
         if d['mode']=='control' and 'durations' not in j:
             j['durations']=[duration(d['length']) for _ in range(d['count'])]
-        mark('В очереди')
-        with music.lock:
+        j['status']='В очереди'
+        checkpoint(j)
+        with music.lock, ThreadPoolExecutor(max_workers=1,thread_name_prefix='youtube') as sender, ThreadPoolExecutor(max_workers=2,thread_name_prefix='render') as pool:
+            gate.check()
             if d.get('publish'):
-                begin('YouTube','Проверка канала')
+                report('auth','YouTube','Проверка канала')
                 session,cid,name=auth(d.get('profile','local'))
-                if cid!=d['channel']: raise ValueError('Канал не совпадает. Авторизован '+name+' '+cid)
-                done+=1
+                if cid!=d['channel']:raise ValueError('Канал не совпадает. Авторизован '+name+' '+cid)
+                report('auth','YouTube','Канал проверен',100,True)
+                if j.get('scheduledFor'):
+                    for previous in jobs():
+                        if previous['settings'].get('channel')!=d['channel']:continue
+                        for clip in previous['videos']:
+                            if clip.get('youtube') and clip.get('publishAt'):
+                                limit=instant(clip['publishAt'])+dt.timedelta(minutes=d['interval'])
+                                next_release=max(next_release or limit,limit)
             for i in range(d['count']):
                 num=str(i+1).zfill(2)
                 title=d['title']
@@ -193,75 +352,71 @@ def run(j):
                     while title in used:title=release.title(uuid.uuid4().hex)
                     used.add(title)
                 elif d['count']>1:title+=' '+num
-                if d.get('combine') is False and d['mode']=='control' and d['count']>1 and d.get('manualTitle'):
+                if not combined and d['mode']=='control' and d['count']>1 and d.get('manualTitle'):
                     title=(d['title'][:24]+' '+num+' • '+title)[:55]
-                track=dict(title=title,description=release.describe(title,d))
-                j['tracks'].append(track)
+                j['tracks'].append(dict(title=title,description=release.describe(title,d)))
+            for i,track in enumerate(j['tracks']):
+                gate.check()
+                for task in tuple(in_flight):
+                    if task.done():task.result()
+                if failed.is_set():
+                    for task in uploads:task.result()
                 if d['mode']=='control':
-                    begin('Музыка '+num,'Подготовка')
-                    settings=dict(title=title,source='',style=d['style'],bpm=d['bpm'],length=d['length'],grit=d['grit'],target=-12,seed=d['seed']+i,Drums=98,Cowbell=90,FX=70,speed='Original')
+                    name='Музыка '+str(i+1).zfill(2)
+                    def progress(label,value):report('music',name,label,value)
+                    progress('Подготовка',None)
+                    settings=dict(title=track['title'],source='',style=d['style'],bpm=d['bpm'],length=d['length'],
+                                  grit=d['grit'],target=-12,seed=d['seed']+i,Drums=98,Cowbell=90,FX=70,
+                                  speed='Original',engine=d['engine'],subMode=d.get('subMode','normal'),form=d.get('form','auto'))
                     settings['808']=d.get('bass',100)
-                    settings['form']=d.get('form','auto')
                     if d['style']=='Brazilian Funk':settings['rhythm']=d.get('rhythm','auto')
-                    settings['engine']=d['engine']
+                    progress.check=gate.check
                     item=music.render(settings,progress,planned=j['durations'][i])
-                    done+=1
                     src=music.OUT/item['folder']/'Master.wav'
-                    j['music'].append(item['folder'])
-                else: src=inputs()[d['input']]
+                    with lock:
+                        j['music'].append(item['folder'])
+                        report('music',name,'Трек готов',100,True)
+                else:src=inputs()[d['input']]
                 if src.suffix.lower()!='.wav':
-                    begin('Аудио','Конвертация WAV')
-                    tmp=Q/(j['id']+'-source.wav')
+                    tmp=Q/(j['id']+'-'+str(i)+'-source.wav')
                     music.ff('-y','-i',src,'-vn',tmp)
                     src=tmp
-                for aspect in aspects:
-                    if not combined and d.get('limit') and len(j['videos'])>=d['limit']: break
-                    begin('Blender '+num+' • '+aspect,'Подготовка сцены')
-                    path=VIDEOS/(j['id']+'-'+num+'-'+aspect.replace(':','x')+'.mp4')
-                    if not (V/'render.py').exists(): raise ValueError('Модуль Video/render.py ещё не готов')
-                    with (Q/(j['id']+'.log')).open('ab') as log:
-                        render_clip([sys.executable,str(V/'render.py'),'--audio',str(src),'--output',str(path),'--style',d['scene'],'--aspect',aspect,'--quality',d.get('quality','fast'),'--bpm',str(d['bpm'])],log,progress)
-                    if not path.stat().st_size: raise ValueError('Пустой ролик')
-                    done+=1
-                    if combined:
-                        parts[aspect].append((path,dict(track,seconds=production.seconds(path))))
-                    else:finish(path,aspect,title,[track])
-            if combined:
-                for aspect,items in parts.items():
-                    begin('Сборник '+aspect,'Сборка всех треков')
-                    path=VIDEOS/(j['id']+'-mix-'+aspect.replace(':','x')+'.mp4')
-                    production.join([part for part,_ in items],path,progress)
-                    done+=1
-                    finish(path,aspect,d['title'],[t for _,t in items])
-            if d.get('publish'):
-                start=dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=d['delay'])
-                if d.get('startAt'):
-                    start=max(start,dt.datetime.fromisoformat(d['startAt'].replace('Z','+00:00')).astimezone(dt.timezone.utc))
-                for i,v in enumerate(j['videos']):
-                    when=max(start+dt.timedelta(minutes=i*d['interval']),dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=5))
-                    v['publishAt']=when.isoformat(timespec='seconds').replace('+00:00','Z')
-                    begin('Отправка '+v['title'],'Создание сессии YouTube')
-                    def sent(n,size):
-                        progress(f'Отправлено {n/1048576:.1f} из {size/1048576:.1f} МБ' if n<size else 'Подтверждение YouTube',min(99,int(100*n/size)))
-                    v['youtube']=upload(session,VIDEOS/v['file'],v['title'],v['publishAt'],d|v,sent)
-                    done+=1
-                    mark('Принято YouTube')
-                    begin('Обложка YouTube','Загрузка JPEG')
-                    try:
-                        production.thumbnail(session,v,VIDEOS/v['cover'],progress)
-                        v['coverUploaded']=True
-                    except Exception:
-                        v['coverUploaded']=False
-                        j['warning']='Видео загружено. Проверьте обложку в YouTube Studio.'
-                    done+=1
-            j['progress']=dict(label='Готово',percent=100,step=total,total=total,overall=100)
-            mark('Готово')
+                for index,aspect in enumerate(aspects):
+                    gate.check()
+                    order=i*len(aspects)+index
+                    if order>=videos:break
+                    drain()
+                    in_flight.add(pool.submit(render_one,i,track,aspect,src,order))
+                if not d.get('parallel',True):drain(True)
+            drain(True)
+            for task in uploads:task.result()
+        gate.check()
+        j['progress']=dict(label='Готово',percent=100,step=total,total=total,overall=100)
+        j['status']='Готово'
+        checkpoint(j)
     except Exception as e:
-        mark('Ошибка • '+(str(e) if isinstance(e,ValueError) else type(e).__name__+' • проверьте журнал задания'))
-        if not d.get('publish'): traceback.print_exc()
+        j['lanes']={}
+        j['status']='Отменено' if gate.cancelled else 'Ошибка • '+(str(e) if isinstance(e,ValueError) else type(e).__name__+' • проверьте журнал задания')
+        checkpoint(j)
+        if not gate.cancelled and not d.get('publish'):traceback.print_exc()
+    finally:
+        controls.pop(j['id'],None)
+        gate.path.unlink(missing_ok=True)
+
+def enqueue(d,jid=None,slot=None):
+    j=dict(id=jid or uuid.uuid4().hex[:12],settings=d,music=[],videos=[],status='В очереди')
+    j['workerPid']=os.getpid()
+    if slot:j['scheduledFor']=slot
+    if d['mode']=='control':j['durations']=[duration(d['length']) for _ in range(d['count'])]
+    save(Q/(j['id']+'.json'),j)
+    controls[j['id']]=Gate(j)
+    threading.Thread(target=run,args=(j,),daemon=True).start()
+    return j['id']
+
 class Handler(music.Studio):
     def do_GET(self):
         path=unquote(urlsplit(self.path).path)
+        if path=='/preferences':return self.send(planner.state())
         if path=='/ping': return self.send({'app':'skidveil'})
         if path=='/state': return self.send(dict(jobs=jobs(),inputs=list(inputs()),tempos={'Exports/'+p['folder']:round(p['settings']['bpm']*music.SPEED[p['settings']['speed']]) for p in music.projects() if not p['settings']['source']},ready=(V/'render.py').exists(),files=[p.name for p in V.glob('*.mp4')]))
         if path in ['/control','/video']: return self.send(((C if path=='/control' else V)/'index.html').read_bytes(),'text/html; charset=utf-8')
@@ -298,44 +453,56 @@ class Handler(music.Studio):
             return
         return super().do_GET()
     def do_POST(self):
-        if self.path not in ['/queue','/channel']: return super().do_POST()
+        if self.path not in ['/queue','/channel','/preferences','/automation','/job-control']: return super().do_POST()
         if self.headers.get('Origin')!=URL or self.headers.get('Content-Type')!='application/json': return self.send_error(403)
         try:
+            if self.path=='/job-control':
+                data=json.loads(self.rfile.read(min(1024,int(self.headers['Content-Length']))))
+                gate=controls.get(data['id'])
+                if not gate:raise ValueError('Серия уже завершена или запущена в другой версии')
+                gate.change(data['action'])
+                return self.send({'ok':True})
+            if self.path in ('/preferences','/automation'):
+                data=json.loads(self.rfile.read(min(16384,int(self.headers['Content-Length']))))
+                if self.path=='/preferences':
+                    planner.remember(data)
+                    return self.send({'ok':True})
+                return self.send({'plan':planner.configure(data)})
             if self.path=='/channel':
                 profile=json.loads(self.rfile.read(min(8192,int(self.headers['Content-Length']))))['profile']
                 try:
                     _,cid,name=auth(profile)
+                    planner.remember(dict(profile=profile,channel=cid),name)
                     return self.send(dict(channel=cid,name=name))
                 except Exception as e:
                     return self.send(dict(error='Не удалось подключить канал. Проверьте профиль OAuth и вход в Google. '+type(e).__name__),code=400)
             d=validate(json.loads(self.rfile.read(min(8192,int(self.headers['Content-Length'])))))
-            j=dict(id=uuid.uuid4().hex[:12],settings=d,music=[],videos=[],status='В очереди')
-            if d['mode']=='control':
-                j['durations']=[duration(d['length']) for _ in range(d['count'])]
-            save(Q/(j['id']+'.json'),j)
-            threading.Thread(target=run,args=(j,),daemon=True).start()
-            self.send({'id':j['id']})
+            with planner.lock:
+                if d.get('publish'):planner.remember(d)
+                self.send({'id':enqueue(d)})
         except Exception as e: self.send({'error':str(e)},code=400)
-URL='http://127.0.0.1:51875'
+URL='http://127.0.0.1:51876'
 if __name__=='__main__':
     from urllib.request import urlopen
     page=URL+(sys.argv[1] if len(sys.argv)>1 else '/control')
     class LocalServer(ThreadingHTTPServer):
         allow_reuse_address=False
-    try: server=LocalServer(('127.0.0.1',51875),Handler)
+    try: server=LocalServer(('127.0.0.1',51876),Handler)
     except OSError:
         if json.load(urlopen(URL+'/ping',timeout=2)).get('app')=='skidveil': webbrowser.open(page)
         else: raise
     else:
+        planner=Planner(Path(os.environ['LOCALAPPDATA'])/'SKIDVEIL',read,save,jobs,validate,enqueue,CLIENTS)
         recover=os.getenv('PHONK_RECOVER_ID')
         for j in jobs():
             if (recover==j['id'] and not j['settings'].get('publish') and not j['music']
                     and not j['videos'] and j['status']=='Музыка 01'):
                 threading.Thread(target=run,args=(j,),daemon=True).start()
                 continue
-            if j['status']!='Готово' and not j['status'].startswith(('Ошибка','Прервано')):
+            if active(j):
                 j['status']='Прервано • проверьте результаты перед повтором'
                 save(Q/(j['id']+'.json'),j)
+        threading.Thread(target=planner.loop,daemon=True,name='clip-scheduler').start()
         print(page,flush=True)
         if not os.getenv('STUDIO_TEST'): webbrowser.open(page)
         server.serve_forever()

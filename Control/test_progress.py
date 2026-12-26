@@ -1,7 +1,7 @@
 import sys
 sys.path.insert(0,'.test-tools')
 from playwright.sync_api import sync_playwright
-base='http://127.0.0.1:51875'
+base='http://127.0.0.1:51876'
 with sync_playwright() as pw:
  b=pw.chromium.launch(channel='msedge',headless=True)
  p=b.new_page()

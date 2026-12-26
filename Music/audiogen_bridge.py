@@ -33,11 +33,14 @@ def generate(d,folder,progress):
     helper=helpers[-1]
     clips=[]
     for i,seconds in enumerate(parts):
+        if hasattr(progress,'check'):progress.check()
         tool='extend_audio' if i else 'generate_audio'
         ending="Finish cleanly." if i==len(parts)-1 else "Continue the groove through the boundary, no ending yet."
         direction="Continue the previous music seamlessly. Develop a contrasting breakdown and a fresh bass pattern." if i else "Open with a distinctive muted riff."
         if i and i==len(parts)-1:direction="Continue seamlessly, bring back the original hook with an intense new drum variation and a final drop."
         caption=f"Instrumental {STYLES[d['style']]}, {int(d['bpm'])} BPM in {key} minor. Huge smooth sliding 808 with saturated harmonics, punchy kick, fat dry snare, soft tight hats. No bells, cowbells, chimes, bright treble, high leads or vocals. Overall composition: {shape}. {direction} {ending}"
+        if d.get('subMode')=='constant':
+            caption+=' Keep a sustained deep 35-55 Hz sub bass line flowing from the very first beat through the intro, breaks, transitions and outro. Legato 808 slides, no bass dropouts or silent cuts.'
         args=dict(caption=dict(description=caption),seconds=seconds,seed=int(d['seed'])+i)
         if i:args['source_state']=str(clips[-1].with_suffix('.dat').resolve())
         label=f'AudioGen · {n} с · часть {i+1}/{len(parts)} ({seconds} с)'

@@ -26,3 +26,4 @@ Control/*.jpg
 Music/Studio.png
 Video/.frames-*/
 Video/.encode-*/
+Video/.runtime/

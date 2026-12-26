@@ -9,6 +9,7 @@ function summary(){
  const mix=can&&el('combine').checked
  if(mode==='control'){
   $('combineRow').hidden=!can
+  $('parallelRow').hidden=!can&&el('aspect').value!=='both'
   el('limit').disabled=mix
   el('limit').closest('label').hidden=mix
  }
@@ -55,6 +56,88 @@ updateLength()
  if(seed%6===prev)seed++
  el('seed').value=seed
 }
+const selected=new Map()
+css.textContent+='.releaseTabs{display:flex;gap:6px;overflow-x:auto;max-width:100%;padding-bottom:5px}.releaseTabs button,article button{margin:0;width:auto;padding:8px 11px;background:#28292e;white-space:nowrap}.releaseTabs button[aria-selected=true]{background:#602331;box-shadow:inset 0 0 0 1px #ff657a}article .stop{color:#ff95a1}.releaseBody{width:100%;min-width:0;background:#1a1b21;border-radius:10px;padding:14px}.releaseBody p{white-space:pre-wrap;overflow-wrap:anywhere}.releaseBody a{display:inline-block;margin:4px 6px 6px 0}.releaseBody small{display:block;color:#9da5ba}article progress{flex-basis:100%}article{min-width:0}aside{min-width:0}'
+function tabs(row,j){
+ const entries=[]
+ for(const [i,v] of j.videos.entries()){
+  const idx=Math.floor((v.order??i)/(j.settings.aspect==='both'?2:1))
+  const track=j.tracks?.[idx]
+  const title=v.title||track?.title||j.settings.title
+  const label=(title.split(' | ')[0])+' · '+(v.aspect|| (v.file.includes('9x16')?'9:16':'16:9'))
+  entries.push({key:v.file,label,title,v,track,idx})
+ }
+ for(const [idx,folder] of j.music.entries()){
+  if(entries.some(e=>e.idx===idx)&&!j.settings.combine)continue
+  const track=j.tracks?.[idx]
+  const title=track?.title||folder.split('-Original')[0]
+  entries.push({key:folder,label:'♫ '+title,title,track,idx})
+ }
+ if(!entries.length)return
+ const strip=add(row,'div','')
+ strip.className='releaseTabs';strip.setAttribute('role','tablist')
+ const body=add(row,'div','');body.className='releaseBody';body.setAttribute('role','tabpanel')
+ function pick(entry){
+  selected.set(j.id,entry.key)
+  for(const node of strip.children)node.setAttribute('aria-selected',String(node.dataset.key===entry.key))
+  const {title,track,idx,v}=entry
+  body.replaceChildren()
+  add(body,'strong',title)
+  add(body,'small',[j.settings.style,j.settings.bpm+' BPM',v?.aspect||'',v&&j.settings.combine?'Сборник':j.durations?.[idx]?j.durations[idx]+' с':'',j.settings.subMode==='constant'?'Постоянный саб-бас':''].filter(Boolean).join(' · '))
+  if(v)clip(body,'Exports/'+v.file)
+  if(j.music[idx]&&(!v||!j.settings.combine)){
+   const url='/Exports/'+encodeURIComponent(j.music[idx])+'/Master.'
+   for(const ext of ['mp3','wav'])add(body,'a',ext.toUpperCase()).href=url+ext
+  }
+  if(v?.youtube)add(body,'a','YouTube · '+new Date(v.publishAt).toLocaleString()).href='https://youtu.be/'+encodeURIComponent(v.youtube)
+  else if(v&&j.settings.publish)add(body,'small',/^Отменено|Ошибка|Прервано/.test(j.status)?'Отправка не подтверждена':'Ожидает отправки на YouTube')
+  add(body,'p',v?.description||track?.description||j.settings.description||'')
+  if(v?.tags?.length)add(body,'small','Теги · '+v.tags.join(', '))
+ }
+ for(const entry of entries){
+  const button=add(strip,'button',entry.label)
+  button.type='button';button.dataset.key=entry.key;button.setAttribute('role','tab')
+  button.onclick=()=>pick(entry)
+ }
+ pick(entries.find(e=>e.key===selected.get(j.id))||entries[0])
+}
+async function controlJob(id,action){
+ if(action==='cancel'&&!confirm('Отменить оставшиеся этапы серии? Готовые файлы сохранятся. Уже начатая отправка может завершиться.'))return
+ try{
+  const r=await fetch('/job-control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action})})
+  if(!r.ok)throw Error((await r.json()).error)
+  await state()
+ }catch(err){$('msg').textContent=err.message}
+}
+function jobRow(j){
+ const row=document.createElement('article')
+ row.dataset.job=j.id
+ const paused=j.control==='pause',cancel=j.control==='cancel'
+ const stopped=/^(Ошибка|Прервано|Отменено)/.test(j.status)
+ const complete=j.status==='Готово',running=!stopped&&!complete
+ add(row,'strong',j.settings.title+' • '+(running&&paused?'Пауза':running&&cancel?'Отмена…':j.status))
+ if(j.scheduledFor)add(row,'small','Автогенерация · '+new Date(j.scheduledFor).toLocaleString())
+ if(j.warning)add(row,'small',j.warning)
+ const g=j.progress,overall=complete?100:g?.overall||0
+ add(row,'small',(j.settings.engine==='audiogen'?'AudioGen':'Синтез')+' · '+j.settings.bpm+' BPM · '+j.settings.scene+' · '+j.settings.aspect+' · '+overall+'%'+(g?' · '+g.step+' / '+g.total:''))
+ const bar=add(row,'progress','');bar.max=100;bar.value=overall
+ if(stopped&&g?.label)add(row,'small','Последний этап · '+g.label)
+ if(running){
+  for(const lane of Object.values(j.lanes||{})){
+   add(row,'small',lane.title+' · '+lane.label+(lane.percent==null?'':' · '+lane.percent+'%'))
+   const meter=add(row,'progress','');meter.max=100
+   if(lane.percent!=null)meter.value=lane.percent
+  }
+  if(!cancel){
+   add(row,'button',paused?'Продолжить':'Пауза').onclick=()=>controlJob(j.id,paused?'resume':'pause')
+   const stop=add(row,'button','Отменить серию');stop.className='stop';stop.onclick=()=>controlJob(j.id,'cancel')
+  }
+  if(paused)add(row,'small','Активные запросы и загрузки могут завершиться. Новые этапы ждут продолжения.')
+ }
+ tabs(row,j)
+ return row
+}
+const previousRows=new Map()
 async function state(){
  const d=await (await fetch('/state')).json()
  if(last===JSON.stringify(d))return
@@ -63,54 +146,37 @@ async function state(){
  input.replaceChildren(...d.inputs.map(x=>new Option(x,x)))
  if(d.inputs.includes(prev))input.value=prev
  if(!prev&&mode==='video'){input.value=d.inputs.find(x=>x.startsWith('Exports/'))||d.inputs[0];input.onchange()}
- $('jobs').replaceChildren()
- for(const j of d.jobs){
- const row=add($('jobs'),'article','')
- add(row,'strong',j.settings.title+' • '+j.status)
- if(j.durations)add(row,'small',(j.settings.engine==='audiogen'?'AudioGen':'Синтез')+' · '+j.durations.join(' / ')+' с')
- if(j.warning)add(row,'small',j.warning)
- const g=j.progress,complete=j.status==='Готово',stopped=/^(Ошибка|Прервано)/.test(j.status)
- const overall=complete?100:g?.overall||0
- const waiting=!complete&&!stopped&&g?.percent==null&&g?.label?.startsWith('AudioGen')
- add(row,'small',(waiting?'Генерация аудио':'Серия • '+overall+'%')+(g?'   /   Этап '+g.step+' из '+g.total:''))
- const bar=add(row,'progress','');bar.max=100;if(!waiting)bar.value=overall;bar.setAttribute('aria-label','Серия')
- if(stopped&&g?.label)add(row,'small','Последний этап · '+g.label)
- if(!complete&&!stopped){
-  add(row,'small',(g?.label||'Ожидание')+(g?.percent!=null?' • '+g.percent+'%':''))
-  const stage=add(row,'progress','');stage.max=100;stage.setAttribute('aria-label','Текущий этап')
-  if(g?.percent!=null)stage.value=g.percent
+ const jobs=$('jobs')
+ for(const [index,j] of d.jobs.entries()){
+  const snapshot=JSON.stringify(j)
+  let old=previousRows.get(j.id)
+  if(old?.snapshot===snapshot)continue
+  const row=jobRow(j)
+  const scroll=old?.row.querySelector('.releaseTabs')?.scrollLeft||0
+  if(old)old.row.replaceWith(row)
+  else jobs.insertBefore(row,jobs.children[index]||null)
+  if(row.querySelector('.releaseTabs'))row.querySelector('.releaseTabs').scrollLeft=scroll
+  previousRows.set(j.id,{row,snapshot})
  }
- add(row,'small',j.settings.bpm+' BPM / '+(j.settings.scene==='pursuit'?'Неоновая погоня':j.settings.scene==='japan'?'Фонк Япония':j.settings.scene)+' / '+j.settings.aspect)
- for(const name of j.music)add(row,'a','♫ '+name.split('-Original')[0]).href='/Exports/'+encodeURIComponent(name)+'/Master.mp3'
- for(const v of j.videos){
- clip(row,'Exports/'+v.file)
- if(v.cover){
-  const link=add(row,'a','Обложка · '+v.aspect)
-  link.href='/clips/Exports/'+encodeURIComponent(v.cover)
-  link.target='_blank'
-  const img=add(link,'img','')
-  img.loading='lazy';img.src=link.href;img.alt=v.title
-  img.style.cssText='display:block;max-height:180px;max-width:100%;margin-top:6px'
-  const details=add(row,'details','')
-  add(details,'summary','Описание и теги YouTube')
-  add(details,'strong',v.title)
-  add(details,'p',v.description).style.whiteSpace='pre-wrap'
-  add(details,'small',v.tags.join(', '))
+ if(mode==='video'&&!jobs.querySelector('.library')){
+  const library=add(jobs,'div','');library.className='library'
+  for(const file of d.files)clip(add(library,'article',''),file)
  }
- if(v.youtube)add(row,'a','YouTube • '+new Date(v.publishAt).toLocaleString()).href='https://youtu.be/'+encodeURIComponent(v.youtube)
- }
- }
- if(mode==='video')for(const file of d.files)clip(add($('jobs'),'article',''),file)
- if(!d.jobs.length)add($('jobs'),'p','Очередь пуста')
+ if(d.jobs.length)jobs.querySelector('.empty')?.remove()
+ if(!d.jobs.length&&!jobs.children.length)add(jobs,'p','Очередь пуста').className='empty'
 }
 $('input').onchange=()=>{el('bpm').value=Math.min(190,Math.max(60,tempos[$('input').value]||($('input').value.includes('BlackVoltage')?140:$('input').value.includes('NightShift')?160:110)));el('title').value=$('input').value.split('/').pop().replace(/-Original-.+|\.wav$/i,'')}
-f.onsubmit=async e=>{
- e.preventDefault()
- const d={...Object.fromEntries(new FormData(f)),mode,combine:!!el('combine')?.checked,publish:$('publish').checked}
+function settings(){
+ const d={...Object.fromEntries(new FormData(f)),mode,parallel:!!el('parallel')?.checked,combine:!!el('combine')?.checked,publish:$('publish').checked}
  if(d.publish){
   d.synthetic=el('synthetic').checked;d.kids=el('kids').checked
-  if(d.startAt)d.startAt=new Date(d.startAt).toISOString()
  }
+ if(d.startAt)d.startAt=new Date(d.startAt).toISOString()
+ return d
+}
+f.onsubmit=async e=>{
+ e.preventDefault()
+ const d=settings()
  if(d.publish&&!confirm('Запланировать публикацию на канале '+d.channel+'? '+$('summary').textContent+' Задержка '+d.delay+' мин, интервал '+d.interval+' мин.'+(d.startAt?' Не раньше '+new Date(d.startAt).toLocaleString():'' )))return
  $('go').disabled=true
  try{
@@ -128,25 +194,120 @@ f.onsubmit=async e=>{
 state();setInterval(()=>state().catch(()=>$('msg').textContent='Сервер недоступен'),700)
 
 if($('connect')){
- const keys=['profile','channel','delay','interval','category','description','tags','kids','synthetic']
- function remember(){
-  const cfg={}
-  for(const k of keys)cfg[k]=el(k).type==='checkbox'?el(k).checked:el(k).value
-  localStorage.setItem('skidveil.youtube',JSON.stringify(cfg))
+ const keys=['channel','startAt','delay','interval','category','description','tags','kids','synthetic']
+ const localDate=s=>{
+  if(!s)return ''
+  const t=new Date(s)
+  return new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,16)
  }
- const cfg=JSON.parse(localStorage.getItem('skidveil.youtube')||'{}')
- for(const k of keys)if(k in cfg)el(k)[el(k).type==='checkbox'?'checked':'value']=cfg[k]
- $('schedule').addEventListener('change',remember)
- el('profile').onchange=()=>{el('channel').value='';$('account').textContent=''}
+ function fill(k,v){
+  const field=el(k)
+  if(!field)return
+  if(field.type==='checkbox')field.checked=!!v
+  else field.value=k==='startAt'?localDate(v):v
+ }
+ const defaults=Object.fromEntries(keys.map(k=>[k,el(k).type==='checkbox'?el(k).checked:el(k).value]))
+ let profiles={},plan=null,saves=Promise.resolve()
+ async function api(path,body){
+  const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:true}:{})
+  const data=await r.json()
+  if(!r.ok)throw Error(data.error)
+  return data
+ }
+ function restore(){
+  const cfg=profiles[el('profile').value]||{}
+  for(const k of keys)fill(k,cfg[k]??defaults[k])
+  $('account').textContent=cfg.name|| (cfg.channel?'ID канала сохранён':'')
+  $('prefStatus').textContent=''
+ }
+ function remember(){
+  const profile=el('profile').value
+  const cfg={profile}
+  for(const k of keys)cfg[k]=el(k).type==='checkbox'?el(k).checked:el(k).value
+  if(cfg.startAt)cfg.startAt=new Date(cfg.startAt).toISOString()
+  if(profiles[profile]?.channel===cfg.channel)cfg.name=profiles[profile].name
+  profiles[profile]=cfg
+  $('prefStatus').textContent='Сохранение…'
+  try{localStorage.setItem('skidveil.youtube',JSON.stringify(cfg))}catch{}
+  saves=saves.then(()=>api('/preferences',cfg)).then(()=>{
+   if(profiles[el('profile').value]===cfg)$('prefStatus').textContent='Настройки YouTube сохранены'
+  }).catch(e=>{$('prefStatus').textContent='Не удалось сохранить · '+e.message})
+  return saves
+ }
+ function showPlan(value,error){
+  plan=value
+  $('pausePlan').hidden=!plan?.enabled
+  $('loadPlan').hidden=!plan
+  $('savePlan').textContent=plan?.enabled?'Обновить расписание':'Включить по расписанию'
+  let status=plan?.enabled?'Следующий запуск · '+new Date(plan.next).toLocaleString():'Автогенерация выключена'
+  if(plan?.enabled&&Date.parse(plan.next)<=Date.now())status='Ожидает свободной очереди'
+  if(plan){
+   const d=plan.settings
+   status+=' · '+d.style+' · '+d.count+' тр. · '+d.aspect+(d.publish?' · YouTube '+d.channel:' · без публикации')
+   if(plan.last)status+=' · Последний запуск '+new Date(plan.last).toLocaleString()
+  }
+  $('autoStatus').textContent=error||status
+ }
+ $('savePlan').onclick=async()=>{
+  $('planError').textContent=''
+  if(!f.reportValidity())return
+  const d=settings()
+  if(d.aspect==='off')return $('planError').textContent='Выберите формат видео'
+  const first=$('firstRun').value
+  if(!first)return $('planError').textContent='Укажите первый запуск'
+  const every=Number($('every').value),unit=$('unit').value
+  if(!Number.isInteger(every)||every<1)return $('planError').textContent='Укажите целый положительный интервал'
+  const warning=d.publish?'Каждая серия будет загружаться на YouTube · '+d.channel:'Без публикации на YouTube'
+  const due=Date.parse(first)<=Date.now()?'Первый запуск после освобождения очереди.':'Первый запуск '+new Date(first).toLocaleString()
+  if(!confirm([warning,due,'Каждые '+every+' '+$('unit').selectedOptions[0].textContent.toLowerCase(),$('summary').textContent,'Включить автогенерацию?'].join('\n')))return
+  $('savePlan').disabled=true
+  try{
+   const r=await api('/automation',{action:'start',first:new Date(first).toISOString(),every,unit,settings:d})
+   showPlan(r.plan)
+   $('publish').checked=false;summary()
+  }catch(e){$('planError').textContent=e.message}finally{$('savePlan').disabled=false}
+ }
+ $('pausePlan').onclick=async()=>{
+  try{showPlan((await api('/automation',{action:'pause'})).plan)}
+  catch(e){$('planError').textContent=e.message}
+ }
+ $('loadPlan').onclick=()=>{
+  const d=plan.settings
+  for(const [k,v] of Object.entries(d))fill(k,v)
+  $('publish').checked=d.publish
+  el('parallel').checked=d.parallel!==false
+  el('engine').dispatchEvent(new Event('change',{bubbles:true}))
+  el('length').dispatchEvent(new Event('input',{bubbles:true}))
+  $('firstRun').value=localDate(plan.first);$('every').value=plan.every;$('unit').value=plan.unit
+  $('account').textContent='Параметры из расписания'
+  summary()
+ }
  $('connect').onclick=async()=>{
   $('loginMeter').hidden=false;el('profile').disabled=true;$('go').disabled=true;$('connect').disabled=true
   $('account').textContent='Ожидаем вход в Google…'
   try{
-   const r=await fetch('/channel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profile:el('profile').value})})
-   const result=await r.json()
-   if(!r.ok)throw Error(result.error)
+   const profile=el('profile').value
+   await saves
+   const result=await api('/channel',{profile})
    el('channel').value=result.channel
-   $('account').textContent=result.name;remember()
+   profiles[profile]={name:result.name,channel:result.channel}
+   $('account').textContent=result.name;await remember()
   }catch(e){$('account').textContent=e.message}finally{$('loginMeter').hidden=true;el('profile').disabled=false;$('go').disabled=false;$('connect').disabled=false}
  }
+ api('/preferences').then(data=>{
+  profiles=data.profiles
+  let old={}
+  try{old=JSON.parse(localStorage.getItem('skidveil.youtube')||'{}')}catch{}
+  if(!Object.keys(profiles).length&&old.profile){profiles[old.profile]=old;data.profile=old.profile}
+  el('profile').value=data.profile
+  restore()
+  $('schedule').addEventListener('input',e=>{if(e.target!==el('profile'))remember()})
+  el('profile').onchange=()=>{restore();remember()}
+  showPlan(data.plan,data.error)
+  $('firstRun').value=localDate(data.plan?.first||Date.now()+3600000)
+  $('every').value=data.plan?.every||24
+  $('unit').value=data.plan?.unit||'hours'
+  $('savePlan').disabled=false
+  setInterval(async()=>{try{const r=await api('/preferences');showPlan(r.plan,r.error)}catch{}},15000)
+ }).catch(e=>{$('planError').textContent=e.message})
 }

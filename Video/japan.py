@@ -165,7 +165,9 @@ def duel(a,work,count,fps,scene,material,obj,mesh,box,line):
         for k in order: actions.extend(phrases[k])
     cameras=[0,2,1,3,4,5]
     rng.shuffle(cameras)
+    from render_gate import check
     for i in range(count):
+        if i%5==0:check()
         t=i/fps
         beat=(t-rhythm['phase'])/period
         n=round(beat)

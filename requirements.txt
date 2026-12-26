@@ -4,3 +4,4 @@ Pillow
 google-auth-oauthlib
 requests
 moderngl>=5.10
+psutil>=5.9

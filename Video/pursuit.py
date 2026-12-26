@@ -42,7 +42,9 @@ def chase(a,work,count,fps,scene,camera,car,rival,track,groups,material,paint,cy
     cut=0
     shots=[0,1,2,3,4,5]
     next_cut=0
+    from render_gate import check
     for i in range(count):
+        if i%5==0:check()
         t=i/fps
         beat=max(0,(t-rhythm['phase'])/period)
         idx=min(len(strength)-1,round(beat))

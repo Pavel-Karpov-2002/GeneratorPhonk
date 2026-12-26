@@ -260,6 +260,9 @@ def mix_stems(d,tracks,folder,progress):
         stem[:]=signal.sosfilt(signal.butter(4,cutoff,fs=SR,output='sos'),stem)
     fade=np.linspace(1,0,SR*2)
     tracks[:,-len(fade):]*=fade
+    if d.get('subMode')=='constant':
+        from subbass import sustain
+        sustain(bass,SR,d['bpm'])
     mix=np.zeros(n,np.float32)
     for x,name in zip(tracks,['Drums','808','Cowbell','FX']):
         progress('Сведение • '+('Мелодия' if name=='Cowbell' else name),35+['Drums','808','Cowbell','FX'].index(name)*2)
@@ -318,6 +321,10 @@ def render(d,progress=lambda *args:None,*,planned=None):
         src=generate(d,work,progress)
         if abs(analyze(src)['seconds']-d['length'])>.5:
             raise ValueError('Длина WAV отличается от задания. Исходник сохранён в Music/AudioGen.')
+        if d.get('subMode')=='constant':
+            from subbass import apply_file
+            progress('Постоянный саб-бас',79)
+            src=apply_file(src,work/'BassMix.wav',d['bpm'])
     else: src=synth(d,folder,progress)
     dest=folder/'Master.wav'
     chain=f'aresample=44100,asetrate={round(44100*speed)},aresample=44100,highpass=f=25,acompressor=threshold=0.28:ratio=2:attack=18:release=110'

@@ -74,6 +74,8 @@ def launch(a):
             peak=max(.001,np.percentile(attacks,90))
             (Path(work)/'rhythm.json').write_text(json.dumps(dict(phase=phase/100,strength=[min(1,x/peak) for x in attacks])))
         env = dict(os.environ, TEMP=work, TMP=work, TMPDIR=work)
+        env.pop("PYTHONHOME",None)
+        env.pop("PYTHONPATH",None)
         subprocess.run([blender, "-b", "--factory-startup", "--python-exit-code", "1",
                         "-P", Path(__file__).resolve(), "--", work, str(count),
                         *sys.argv[1:]], check=True, env=env, cwd=work)
@@ -456,7 +458,9 @@ def render(a, work, count):
     shots.insert(0,shots.pop(shots.index(0)))
     shot_len=2 if count/FPS<10 else 4 if count/FPS<28 else 8
     prev=-1
+    from render_gate import check
     for i in range(count):
+        if i%5==0:check()
         seconds=i/FPS
         beats=seconds*a.bpm/60
         index=int(beats/shot_len)

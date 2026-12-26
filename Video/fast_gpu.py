@@ -146,7 +146,9 @@ def encode_gpu(a,work,count,duration,palette):
         cmd=['ffmpeg','-nostdin','-v','error','-f','rawvideo','-pixel_format','rgba','-video_size','%dx%d'%size,'-framerate','30','-i','pipe:0','-i',a.audio,'-map','0:v:0','-map','1:a:0','-t',str(duration),*codec,'-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart',path]
         start=time.monotonic()
         with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
+            from render_gate import check
             for i,data in enumerate(frames(work,size,count,palette)):
+                if i%5==0:check()
                 proc.stdin.write(data)
                 if i%5==0 or i+1==count:print(f'PHONK raster {i+1} {count}',flush=True)
             proc.stdin.close()
