@@ -118,6 +118,14 @@ function jobRow(j){
  add(row,'strong',j.settings.title+' • '+(running&&paused?'Пауза':running&&cancel?'Отмена…':j.status))
  if(j.scheduledFor)add(row,'small','Автогенерация · '+new Date(j.scheduledFor).toLocaleString())
  if(j.warning)add(row,'small',j.warning)
+ if(j.publication){
+  const u=j.publication
+  add(row,'small',u.status+' · принято '+u.count+' из '+u.total+(u.label?' · '+u.label:''))
+  if(u.percent!=null){
+   const progress=add(row,'progress','');progress.max=100;progress.value=u.percent
+   progress.setAttribute('aria-label','Загрузка на YouTube')
+  }
+ }
  const g=j.progress,overall=complete?100:g?.overall||0
  add(row,'small',(j.settings.engine==='audiogen'?'AudioGen':'Синтез')+' · '+j.settings.bpm+' BPM · '+j.settings.scene+' · '+j.settings.aspect+' · '+overall+'%'+(g?' · '+g.step+' / '+g.total:''))
  const bar=add(row,'progress','');bar.max=100;bar.value=overall
@@ -147,6 +155,20 @@ async function state(){
  if(d.inputs.includes(prev))input.value=prev
  if(!prev&&mode==='video'){input.value=d.inputs.find(x=>x.startsWith('Exports/'))||d.inputs[0];input.onchange()}
  const jobs=$('jobs')
+ // A publisher attached to an already running batch has a separate checkpoint.
+ // Present its progress and links on the original batch without duplicating clips.
+ for(const upload of d.jobs.filter(j=>j.sourceJob)){
+  const source=d.jobs.find(j=>j.id===upload.sourceJob)
+  if(!source)continue
+  const byFile=new Map(upload.videos.map(v=>[v.file,v]))
+  source.settings.publish=true
+  source.publication={status:upload.status,count:upload.videos.filter(v=>v.youtube).length,
+    total:upload.progress?.total||source.settings.count,label:upload.progress?.label,percent:upload.progress?.percent}
+  for(const v of source.videos)Object.assign(v,byFile.get(v.file)||{})
+  if(upload.warning)source.warning=upload.warning
+  d.jobs=d.jobs.filter(j=>j!==upload)
+ }
+ for(const [id,old] of previousRows)if(!d.jobs.some(j=>j.id===id)){old.row.remove();previousRows.delete(id)}
  for(const [index,j] of d.jobs.entries()){
   const snapshot=JSON.stringify(j)
   let old=previousRows.get(j.id)
