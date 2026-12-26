@@ -313,7 +313,7 @@ def render(d,progress=lambda *args:None,*,planned=None):
         src=ROOT/d['source']
         if src.resolve().parent!=ROOT or src.suffix.lower() not in ['.mp3','.wav','.flac']: raise ValueError('Выберите исходник из папки Music.')
     elif online:
-        work=ROOT/'AudioGen'/folder.name
+        work=ROOT/'AudioGen'/folder.name.rsplit('-',1)[-1]
         work.mkdir(parents=True)
         src=generate(d,work,progress)
         if abs(analyze(src)['seconds']-d['length'])>.5:

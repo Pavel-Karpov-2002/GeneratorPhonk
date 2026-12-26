@@ -74,6 +74,7 @@ async function state(){
  const waiting=!complete&&!stopped&&g?.percent==null&&g?.label?.startsWith('AudioGen')
  add(row,'small',(waiting?'Генерация аудио':'Серия • '+overall+'%')+(g?'   /   Этап '+g.step+' из '+g.total:''))
  const bar=add(row,'progress','');bar.max=100;if(!waiting)bar.value=overall;bar.setAttribute('aria-label','Серия')
+ if(stopped&&g?.label)add(row,'small','Последний этап · '+g.label)
  if(!complete&&!stopped){
   add(row,'small',(g?.label||'Ожидание')+(g?.percent!=null?' • '+g.percent+'%':''))
   const stage=add(row,'progress','');stage.max=100;stage.setAttribute('aria-label','Текущий этап')
