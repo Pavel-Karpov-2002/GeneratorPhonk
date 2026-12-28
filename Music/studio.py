@@ -3,13 +3,22 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import unquote,urlsplit
 from engine import *
 import mimetypes
+import retention
 
 lock=threading.Lock()
 progress_by_id={}
 def sources():
     return sorted(p.name for p in ROOT.iterdir() if p.suffix.lower() in ('.wav','.mp3','.flac') and p.is_file() and not p.is_symlink())
 def projects():
-    return [json.loads(p.read_text(encoding='utf8')) for p in sorted(OUT.glob('*/Project.json'),key=os.path.getmtime,reverse=True) if (p.parent/'Master.wav').exists()]
+    rows=[]
+    for p in OUT.glob('*/Project.json'):
+        try:
+            if (p.parent/'Master.wav').is_file():
+                data=json.loads(p.read_text(encoding='utf8'))
+                data['hasMp3']=(p.parent/'Master.mp3').is_file()
+                rows.append((p.stat().st_mtime_ns,data))
+        except (FileNotFoundError,json.JSONDecodeError):continue
+    return [row for _,row in sorted(rows,key=lambda pair:pair[0],reverse=True)]
 
 class Studio(BaseHTTPRequestHandler):
     def send(self,b,typ='application/json',code=200):
@@ -41,7 +50,9 @@ class Studio(BaseHTTPRequestHandler):
                     progress_by_id[key]=dict(label=label,percent=percent)
                 update('В очереди',0)
                 try:
-                    with lock: result=render(d,update)
+                    with lock:
+                        result=render(d,update)
+                        if OUT==retention.BASE/'Music/Exports':retention.automatic()
                 finally: progress_by_id.pop(key,None)
             elif self.path=='/view':
                 folder=next(v['folder'] for v in projects() if v['folder']==d['folder'])

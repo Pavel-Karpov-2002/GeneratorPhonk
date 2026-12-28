@@ -85,11 +85,14 @@ function tabs(row,j){
   body.replaceChildren()
   add(body,'strong',title)
   add(body,'small',[j.settings.style,j.settings.bpm+' BPM',v?.aspect||'',v&&j.settings.combine?'Сборник':j.durations?.[idx]?j.durations[idx]+' с':'',j.settings.subMode==='constant'?'Постоянный саб-бас':''].filter(Boolean).join(' · '))
-  if(v)clip(body,'Exports/'+v.file)
+  if(v?.local===false)add(body,'small','Локального видео нет')
+  else if(v)clip(body,'Exports/'+v.file)
   const folder=j.music[j.musicIndices?j.musicIndices.indexOf(idx):idx]
   if(folder&&(!v||!j.settings.combine)){
    const url='/Exports/'+encodeURIComponent(folder)+'/Master.'
-   for(const ext of ['mp3','wav'])add(body,'a',ext.toUpperCase()).href=url+ext
+   const available=j.localAudio?.[folder]??['mp3','wav']
+   if(!available.length)add(body,'small','Локального трека нет')
+   for(const ext of available)add(body,'a',ext.toUpperCase()).href=url+ext
   }
   if(v?.youtube)add(body,'a','YouTube · '+new Date(v.publishAt).toLocaleString()).href='https://youtu.be/'+encodeURIComponent(v.youtube)
   else if(v&&j.settings.publish)add(body,'small',/^Отменено|Ошибка|Прервано/.test(j.status)?'Отправка не подтверждена':'Ожидает отправки на YouTube')

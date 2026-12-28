@@ -120,10 +120,11 @@ function show(p,restore=true){
  $('copyText').textContent=p.description||''
  $('meta').textContent=[d.speed,(d.source?'≈ '+p.tempo:Math.round(d.bpm*({Original:1,Slowed:.85,'Super Slowed':.72,'Sped Up':1.16}[d.speed])))+' BPM',p.lufs+' LUFS',p.peak+' dBTP'].join('   /   ')
  if(p.arrangement)$('meta').textContent+=' / '+p.arrangement.meter+' / '+p.arrangement.form
- a.src=url+'Master.mp3'
+ a.src=url+(p.hasMp3===false?'Master.wav':'Master.mp3')
  peaks=p.wave;draw();$('end').textContent=clock(Math.round(p.seconds))
  $('links').replaceChildren();$('stems').replaceChildren()
  for(const file of ['Master.wav','Master.mp3',...(d.source||d.engine==='audiogen')?[]:['Drums.wav','808.wav',p.melodyFile||'Cowbell.wav','FX.wav'],'Project.json']){
+  if(file==='Master.mp3'&&p.hasMp3===false)continue
  let link=document.createElement('a');link.href=url+file;link.download=p.folder+'-'+file
  link.textContent=file.startsWith('Master')?file.slice(7).toUpperCase():file
  $(file.startsWith('Master')?'links':'stems').append(link)

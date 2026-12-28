@@ -6,6 +6,7 @@ BASE=C.parent
 V=BASE/'Video'
 sys.path[:0]=[str(BASE/'Music'),str(C/'vendor')]
 import studio as music
+import retention
 import production,release
 from planner import Planner,active,instant
 from audiogen_bridge import duration
@@ -100,6 +101,18 @@ def inputs():
 def jobs():
     with io_lock:
         return [pending.get(p) or read(p) for p in sorted(Q.glob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True)]
+
+def display_jobs():
+    rows=jobs()
+    files={p.name for p in VIDEOS.glob('*.mp4')}
+    audio={}
+    for p in music.OUT.glob('*/Master.*'):
+        if p.suffix in ('.wav','.mp3'):
+            audio.setdefault(p.parent.name,[]).append(p.suffix[1:])
+    for i,j in enumerate(rows):
+        rows[i]=dict(j,localAudio={name:audio.get(name,[]) for name in j['music']},
+                     videos=[dict(v,local=v['file'] in files) for v in j['videos']])
+    return rows
 def validate(d):
     d.setdefault('engine','audiogen')
     if d['engine'] not in ('local','audiogen'): raise ValueError('Генератор')
@@ -440,6 +453,9 @@ def run(j,first=0):
     finally:
         controls.pop(j['id'],None)
         gate.path.unlink(missing_ok=True)
+        if Q==C/'Jobs' and not controls and not pending:
+            with music.lock,io_lock:
+                retention.automatic()
 
 def enqueue(d,jid=None,slot=None):
     j=dict(id=jid or uuid.uuid4().hex[:12],settings=d,music=[],videos=[],status='В очереди')
@@ -456,7 +472,7 @@ class Handler(music.Studio):
         path=unquote(urlsplit(self.path).path)
         if path=='/preferences':return self.send(planner.state())
         if path=='/ping': return self.send({'app':'skidveil'})
-        if path=='/state': return self.send(dict(jobs=jobs(),inputs=list(inputs()),tempos={'Exports/'+p['folder']:round(p['settings']['bpm']*music.SPEED[p['settings']['speed']]) for p in music.projects() if not p['settings']['source']},ready=(V/'render.py').exists(),files=[p.name for p in V.glob('*.mp4')]))
+        if path=='/state': return self.send(dict(jobs=display_jobs(),inputs=list(inputs()),tempos={'Exports/'+p['folder']:round(p['settings']['bpm']*music.SPEED[p['settings']['speed']]) for p in music.projects() if not p['settings']['source']},ready=(V/'render.py').exists(),files=[p.name for p in V.glob('*.mp4')]))
         if path in ['/control','/video']: return self.send(((C if path=='/control' else V)/'index.html').read_bytes(),'text/html; charset=utf-8')
         if path=='/ui.js': return self.send((C/'ui.js').read_bytes(),'text/javascript; charset=utf-8')
         if path.startswith('/clips/'):
