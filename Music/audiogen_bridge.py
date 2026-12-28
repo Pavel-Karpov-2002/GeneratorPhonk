@@ -1,4 +1,4 @@
-import random, shutil, subprocess, json, sys, wave
+import os, random, shutil, subprocess, json, sys, wave
 from sound_client import request_clip
 from pathlib import Path
 
@@ -20,9 +20,27 @@ def split_duration(seconds):
     size,extra=divmod(seconds,count)
     return [size+int(i<extra) for i in range(count)]
 
-def generate(d,folder,progress):
+def find_codex():
+    """Desktop and Start.bat do not necessarily inherit the same PATH."""
+    explicit=os.environ.get('CODEX_EXE')
+    if explicit and Path(explicit).is_file():return str(Path(explicit).resolve())
     cli=shutil.which('codex.exe') or shutil.which('codex')
-    if not cli: raise ValueError('AudioGen требует установленный Codex CLI и вход в ChatGPT')
+    if cli or os.name!='nt':return cli
+    shell=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+    script=("[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+            "Get-AppxPackage -Name OpenAI.Codex | Select-Object -ExpandProperty InstallLocation")
+    try:
+        proc=subprocess.run([str(shell),'-NoProfile','-NonInteractive','-Command',script],
+                            capture_output=True,timeout=15,creationflags=subprocess.CREATE_NO_WINDOW)
+        for directory in proc.stdout.decode('utf-8-sig',errors='replace').splitlines():
+            candidate=Path(directory.strip())/'app/resources/codex.exe'
+            if candidate.is_absolute() and candidate.is_file():return str(candidate)
+    except (OSError,subprocess.TimeoutExpired):pass
+    return None
+
+def generate(d,folder,progress):
+    cli=find_codex()
+    if not cli:raise ValueError('Не найден Codex CLI. Укажите полный путь к codex.exe в CODEX_EXE. Запрос не отправлен.')
     rng=random.Random(int(d['seed']))
     n=d['length']
     parts=split_duration(n)

@@ -524,8 +524,13 @@ if __name__=='__main__':
         planner=Planner(Path(os.environ['LOCALAPPDATA'])/'SKIDVEIL',read,save,jobs,validate,enqueue,CLIENTS)
         recover=os.getenv('PHONK_RECOVER_ID')
         for j in jobs():
-            if (recover==j['id'] and not j['settings'].get('publish') and not j['music']
-                    and not j['videos'] and j['status']=='Музыка 01'):
+            if (recover==j['id'] and not j['music'] and not j['videos']
+                    and j['settings'].get('engine')=='audiogen'
+                    and j['status'].startswith(('Ошибка • AudioGen требует установленный Codex CLI',
+                                                'Ошибка • Не найден Codex CLI.'))):
+                j['workerPid']=os.getpid()
+                j['status']='В очереди'
+                checkpoint(j)
                 threading.Thread(target=run,args=(j,),daemon=True).start()
                 continue
             if active(j):

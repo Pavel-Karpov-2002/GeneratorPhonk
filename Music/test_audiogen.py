@@ -8,6 +8,22 @@ from unittest.mock import patch
 import audiogen_bridge as bridge
 
 def run():
+    with tempfile.TemporaryDirectory() as td, patch.dict(bridge.os.environ, CODEX_EXE=''), \
+            patch.object(bridge.shutil,'which',return_value=None), \
+            patch.object(bridge.subprocess,'run') as lookup:
+        package=Path(td).resolve()/'OpenAI.Codex example'
+        cli=package/'app/resources/codex.exe'
+        cli.parent.mkdir(parents=True)
+        cli.touch()
+        bridge.os.environ['CODEX_EXE']=str(cli)
+        assert bridge.find_codex()==str(cli)
+        lookup.assert_not_called()
+        if bridge.os.name=='nt':
+            bridge.os.environ['CODEX_EXE']=''
+            lookup.return_value.stdout=f'{package}\r\n'.encode()
+            assert bridge.find_codex()==str(cli)
+            cli.unlink()
+            assert bridge.find_codex() is None
     for n in range(13,346):
         parts=bridge.split_duration(n)
         assert sum(parts)==n and max(parts)<=180
