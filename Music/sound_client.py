@@ -45,7 +45,11 @@ class Sound:
         except subprocess.TimeoutExpired:self.proc.kill();self.proc.wait()
         self.proc.stdout.close()
 
+BLOCKED='Sound заблокировал фрагмент'
+
 def reason(text):
+    if any(marker in text.lower() for marker in ('sound blocked this clip','moderation_blocked','content_policy_violation')):
+        return BLOCKED
     for code,message in [('timed out','Тайм-аут подключения Sound'),
                          ('timeout','Тайм-аут подключения Sound'),
                          ('connection closed','Соединение с Sound закрыто'),
@@ -56,7 +60,6 @@ def reason(text):
                          ('unauthorized','Ошибка авторизации'),
                          ('authentication','Проверьте вход в Codex'),
                          ('duration_exceeded','Sound отклонил длительность'),
-                         ('moderation_blocked','Sound заблокировал фрагмент'),
                          ('source_state','Sound не принял файл продолжения'),
                          ('unknown tool','Инструмент Sound недоступен'),
                          ('not found','Проверьте установку плагина AudioGen'),
@@ -83,6 +86,7 @@ def receive(client,tool,args,folder,progress):
                 links[b['mimeType']]=b
         if len(links)==2:return links
         status=text.lower()
+        if reason(text)==BLOCKED:raise ValueError(BLOCKED)
         if 'unconfirmed' in status and task and not resumed and time.monotonic()-start<600:
             resumed=True
             result=client.call(tool,**args,retry_task_id=task)
@@ -130,7 +134,7 @@ class Continuation(Sound):
             receipt=re.search(r'audiogen_[a-zA-Z0-9_-]+',text)
             if receipt:
                 (self.folder/('receipt-'+str(args['seed'])+'.txt')).write_text(receipt[0],encoding='utf8')
-            if item.get('error') or result.get('isError') or item.get('status')=='failed':
+            if item.get('error') or result.get('isError') or item.get('status')=='failed' or reason(text)==BLOCKED:
                 raise ValueError(reason(text+' '+str(item.get('error'))))
             for b in blocks:
                 if b.get('type')=='resource_link' and b.get('mimeType') in ('audio/wav','application/octet-stream'):

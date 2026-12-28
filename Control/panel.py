@@ -9,6 +9,7 @@ import studio as music
 import production,release
 from planner import Planner,active,instant
 from audiogen_bridge import duration
+from sound_client import BLOCKED
 from urllib.parse import urlsplit,unquote
 from http.server import ThreadingHTTPServer
 Q=C/'Jobs'
@@ -393,7 +394,8 @@ def run(j,first=0):
                         item=music.render(settings,progress,planned=j['durations'][i])
                     except ValueError as exc:
                         # Independent tracks may proceed. Never resubmit the uncertain clip.
-                        if combined or 'код -32603' not in str(exc) or d['count']==1:raise
+                        isolated=BLOCKED in str(exc) or 'код -32603' in str(exc)
+                        if combined or not isolated or d['count']==1:raise
                         with lock:
                             j.setdefault('skipped',[]).append(dict(index=i,title=track['title'],error=str(exc)))
                             missing=max(0,min(len(aspects),videos-i*len(aspects)))
@@ -420,8 +422,10 @@ def run(j,first=0):
             drain(True)
             for task in uploads:task.result()
         gate.check()
-        j['progress']=dict(label='Готово',percent=100,step=total,total=total,overall=100)
+        if j.get('skipped') and not j['music']:
+            raise ValueError(j['skipped'][-1]['error'])
         j['status']='Готово' if not j.get('skipped') else 'Готово частично · пропущено '+str(len(j['skipped']))
+        j['progress']=dict(label=j['status'],percent=100,step=total,total=total,overall=100)
         checkpoint(j)
     except Exception as e:
         j['lanes']={}

@@ -75,5 +75,11 @@ def run():
         except ValueError as exc:assert 'лимит' in str(exc)
         else:raise AssertionError('Expected Sound error')
         assert client.call.call_count==1
+        client.reset_mock()
+        client.call.side_effect=[dict(content=[dict(type='text',text='Sound blocked this clip.\nTask ID: audiogen_test')])]
+        try:sound_client.receive(client,'generate_audio',dict(seed=44),folder,lambda *_:None)
+        except ValueError as exc:assert str(exc)==sound_client.BLOCKED
+        else:raise AssertionError('Expected blocked clip')
+        assert client.call.call_count==1
 
 if __name__=='__main__':run()

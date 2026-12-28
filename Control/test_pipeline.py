@@ -71,12 +71,12 @@ def pipeline(root):
     assert [v['order'] for v in j['videos']]==[0,1,2]
     print('Parallel renderers / uploaders',peak)
 
-def partial(root):
+def partial(root, error='код -32603'):
     j=dict(id='partial',settings=p.validate(config(count=4)),music=[],videos=[])
     attempted=[]
     def music(d,progress,planned):
         attempted.append(d['seed'])
-        if d['seed']==511:raise ValueError('код -32603')
+        if d['seed']==511:raise ValueError(error)
         return dict(folder=str(d['seed']))
     def render(cmd,log,progress):
         Path(cmd[cmd.index('--output')+1]).write_bytes(b'clip')
@@ -115,4 +115,5 @@ with tempfile.TemporaryDirectory() as td,patch.object(p,'Q',Path(td)),patch.obje
     pipeline(Path(td))
     stop(Path(td))
     partial(Path(td))
+    partial(Path(td),'AudioGen · часть 1/3 · Sound заблокировал фрагмент')
     print('Scheduler, preferences, pause, resume, cancellation OK')
