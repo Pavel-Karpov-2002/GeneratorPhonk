@@ -34,3 +34,17 @@ with tempfile.TemporaryDirectory() as td:
         assert len(set(snippet['tags']))==snippet['description'].count('#')==15
         assert '00:23' in snippet['description']
     print('OK',j['videos'][0]['chapters'])
+    # A missing second track must not leave a gap or change the following order.
+    d=m.validate(dict(d,count=4))
+    partial=dict(id='partial',settings=d,music=[],videos=[])
+    def music(settings,progress,planned):
+        if settings['seed']==511:raise ValueError('AudioGen · Ошибка транспорта Sound')
+        return {'folder':'fake'}
+    with patch.object(m,'auth',return_value=(sess,'test','Test')),patch.object(m.music,'render',side_effect=music),patch.object(m,'Q',root),patch.object(m,'VIDEOS',root),patch.object(m,'render_clip',side_effect=render):
+        m.run(partial)
+    assert partial['status'].startswith('Готово частично'),partial['status']
+    assert partial['musicIndices']==[0,2,3] and len(partial['videos'])==2
+    for v in partial['videos']:
+        assert [x.split()[0] for x in v['chapters']]==['00:00','00:11','00:24']
+        assert abs(m.production.seconds(root/v['file'])-38)<.2
+    print('Partial compilation and chapter offsets OK')

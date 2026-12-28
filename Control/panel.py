@@ -9,7 +9,7 @@ import studio as music
 import production,release
 from planner import Planner,active,instant
 from audiogen_bridge import duration
-from sound_client import BLOCKED
+from sound_client import skippable
 from urllib.parse import urlsplit,unquote
 from http.server import ThreadingHTTPServer
 Q=C/'Jobs'
@@ -205,7 +205,7 @@ def resume_tail(j):
     # Only for a known failed audio slot with a fully published prefix.
     d=j['settings']
     n=len(j['music'])
-    if not (j['status'].startswith('Ошибка • AudioGen') and 'код -32603' in j['status']
+    if not (j['status'].startswith('Ошибка • AudioGen') and skippable(j['status'])
             and d.get('publish') and not d.get('combine') and d['aspect'] in ('16:9','9:16')
             and not d.get('limit') and len(j['tracks'])==len(j['durations'])==d['count']
             and n+1<d['count'] and len(j['videos'])==n and not j.get('skipped')
@@ -322,8 +322,10 @@ def run(j,first=0):
         item=(path,dict(track,seconds=production.seconds(path)))
         with lock:
             parts[aspect][i]=item
-            if len(parts[aspect])!=d['count']:return
-            items=[parts[aspect][k] for k in range(d['count'])]
+
+    def assemble(aspect):
+        items=[parts[aspect][k] for k in sorted(parts[aspect])]
+        if not items:return
         gate.check()
         mix=VIDEOS/(j['id']+'-mix-'+aspect.replace(':','x')+'.mp4')
         def joining(label,value):report(mix.name,'Сборник '+aspect,label,value)
@@ -394,12 +396,11 @@ def run(j,first=0):
                         item=music.render(settings,progress,planned=j['durations'][i])
                     except ValueError as exc:
                         # Independent tracks may proceed. Never resubmit the uncertain clip.
-                        isolated=BLOCKED in str(exc) or 'код -32603' in str(exc)
-                        if combined or not isolated or d['count']==1:raise
+                        if not skippable(str(exc)) or d['count']==1:raise
                         with lock:
                             j.setdefault('skipped',[]).append(dict(index=i,title=track['title'],error=str(exc)))
                             missing=max(0,min(len(aspects),videos-i*len(aspects)))
-                            done+=missing*(4 if d.get('publish') else 2)
+                            done+=missing*(1 if combined else 4 if d.get('publish') else 2)
                             report('music',name,'Ошибка Sound · трек пропущен',100,True)
                         continue
                     src=music.OUT/item['folder']/'Master.wav'
@@ -420,6 +421,10 @@ def run(j,first=0):
                     in_flight.add(pool.submit(render_one,i,track,aspect,src,order))
                 if not d.get('parallel',True):drain(True)
             drain(True)
+            if combined:
+                for aspect in aspects:
+                    in_flight.add(pool.submit(assemble,aspect))
+                drain(True)
             for task in uploads:task.result()
         gate.check()
         if j.get('skipped') and not j['music']:

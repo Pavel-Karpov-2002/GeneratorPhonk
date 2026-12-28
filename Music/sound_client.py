@@ -46,6 +46,17 @@ class Sound:
         self.proc.stdout.close()
 
 BLOCKED='Sound заблокировал фрагмент'
+UNCERTAIN='Внутренняя ошибка вызова Sound. Результат не подтверждён'
+
+def skippable(message):
+    """Skip a failed take, never resubmit it or consume a series on an account error."""
+    if any(s in message for s in ('лимит','авторизации','вход в Codex','недоступен','не отправлен')):
+        return False
+    return any(s in message for s in (
+        BLOCKED,UNCERTAIN,'код -32603','Ошибка транспорта Sound',
+        'Тайм-аут подключения Sound','Соединение с Sound закрыто',
+        'Ошибка передачи запроса Sound','Sound не подтвердил готовность продолжения',
+        'Sound ещё обрабатывает запись'))
 
 def reason(text):
     if any(marker in text.lower() for marker in ('sound blocked this clip','moderation_blocked','content_policy_violation')):
@@ -65,7 +76,7 @@ def reason(text):
                          ('not found','Проверьте установку плагина AudioGen'),
                          ('upload','Не удалось передать файл продолжения')]:
         if code in text.lower():return message
-    return 'Внутренняя ошибка вызова Sound. Результат не подтверждён'
+    return UNCERTAIN
 
 def receive(client,tool,args,folder,progress):
     """Submit once. Only a documented unconfirmed receipt allows resuming the same request."""

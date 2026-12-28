@@ -116,4 +116,8 @@ with tempfile.TemporaryDirectory() as td,patch.object(p,'Q',Path(td)),patch.obje
     stop(Path(td))
     partial(Path(td))
     partial(Path(td),'AudioGen · часть 1/3 · Sound заблокировал фрагмент')
+    partial(Path(td),'AudioGen · Внутренняя ошибка вызова Sound. Результат не подтверждён')
+    partial(Path(td),'AudioGen · Ошибка транспорта Sound')
+    assert not p.skippable('Ошибка авторизации (код -32603)')
+    assert not p.skippable('Достигнут лимит запросов (код -32603)')
     print('Scheduler, preferences, pause, resume, cancellation OK')
